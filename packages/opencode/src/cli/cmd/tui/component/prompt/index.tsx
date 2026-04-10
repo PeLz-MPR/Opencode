@@ -19,6 +19,7 @@ import { assign } from "./part"
 import { usePromptStash } from "./stash"
 import { DialogStash } from "../dialog-stash"
 import { type AutocompleteRef, Autocomplete } from "./autocomplete"
+import { AskPanel, initialAskPanelState, type AskPanelState } from "./ask-panel"
 import { useCommandDialog } from "../dialog-command"
 import { useRenderer, type JSX } from "@opentui/solid"
 import { Editor } from "@tui/util/editor"
@@ -37,6 +38,8 @@ import { useToast } from "../../ui/toast"
 import { useKV } from "../../context/kv"
 import { useTextareaKeybindings } from "../textarea-keybindings"
 import { DialogSkill } from "../dialog-skill"
+import { isRecord } from "@/util/record"
+import { errorMessage } from "@/util/error"
 
 export type PromptProps = {
   sessionID?: string
@@ -177,6 +180,9 @@ export function Prompt(props: PromptProps) {
     extmarkToPartIndex: new Map(),
     interrupt: 0,
   })
+
+  const [askPanel, setAskPanel] = createSignal<AskPanelState>({ ...initialAskPanelState })
+  let askAbort: AbortController | undefined
 
   createEffect(
     on(
@@ -588,6 +594,24 @@ export function Prompt(props: PromptProps) {
     },
   ])
 
+  command.register(() => [
+    {
+      title: "Ask a side question",
+      value: "prompt.ask",
+      description: "Ask a quick question without interrupting the current task",
+      category: "Prompt",
+      suggested: true,
+      slash: {
+        name: "ask",
+      },
+      onSelect: () => {
+        input.clear()
+        input.insertText("/ask ")
+        input.cursorOffset = 5
+      },
+    },
+  ])
+
   async function submit() {
     if (props.disabled) return
     if (autocomplete?.visible) return
@@ -648,6 +672,80 @@ export function Prompt(props: PromptProps) {
     // Capture mode before it gets reset
     const currentMode = store.mode
     const variant = local.model.variant.current()
+
+    // Guard: bare /ask with no question
+    if (/^\/ask\s*$/.test(inputText)) {
+      return
+    }
+
+    // Intercept /ask as immediate side-question (non-queued)
+    const askMatch = inputText.match(/^\/ask\s+(.+)/s)
+    if (askMatch) {
+      const question = askMatch[1].trim()
+      if (!question) return
+
+      // Clear the input
+      input.clear()
+      input.extmarks.clear()
+      setStore("prompt", { input: "", parts: [] })
+      setStore("extmarkToPartIndex", new Map())
+      props.onSubmit?.()
+
+      // Cancel any previous ask request
+      askAbort?.abort()
+      const ctrl = new AbortController()
+      askAbort = ctrl
+
+      // Show loading panel
+      setAskPanel({
+        visible: true,
+        loading: true,
+        question,
+        response: "",
+        error: "",
+      })
+
+      // Call the /ask API endpoint directly (non-queued)
+      try {
+        const res = await sdk.fetch(`${sdk.url}/session/${sessionID}/ask`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question,
+            providerID: selectedModel.providerID,
+            modelID: selectedModel.modelID,
+          }),
+          signal: ctrl.signal,
+        })
+        if (ctrl.signal.aborted) return
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}))
+          const message =
+            isRecord(body) && isRecord(body.error) && typeof body.error.message === "string"
+              ? body.error.message
+              : `Request failed (${res.status})`
+          throw new Error(message)
+        }
+        const data = (await res.json()) as { response: string }
+        setAskPanel({
+          visible: true,
+          loading: false,
+          question,
+          response: data.response,
+          error: "",
+        })
+      } catch (err: unknown) {
+        if (ctrl.signal.aborted) return
+        setAskPanel({
+          visible: true,
+          loading: false,
+          question,
+          response: "",
+          error: errorMessage(err),
+        })
+      }
+      return
+    }
 
     if (store.mode === "shell") {
       sdk.client.session.shell({
@@ -886,6 +984,7 @@ export function Prompt(props: PromptProps) {
         promptPartTypeId={() => promptPartTypeId}
       />
       <box ref={(r) => (anchor = r)} visible={props.visible !== false}>
+        <AskPanel state={askPanel} />
         <box
           border={["left"]}
           borderColor={highlight()}
@@ -920,6 +1019,18 @@ export function Prompt(props: PromptProps) {
                 if (props.disabled) {
                   e.preventDefault()
                   return
+                }
+                // Dismiss ask panel on Space
+                if (askPanel().visible) {
+                  const name = e.name?.toLowerCase()
+                  if (name === "space") {
+                    if (askPanel().loading) {
+                      askAbort?.abort()
+                    }
+                    setAskPanel({ ...initialAskPanelState })
+                    e.preventDefault()
+                    return
+                  }
                 }
                 // Check clipboard for images before terminal-handled paste runs.
                 // This helps terminals that forward Ctrl+V to the app; Windows

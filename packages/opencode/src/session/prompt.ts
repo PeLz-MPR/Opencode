@@ -72,6 +72,7 @@ export namespace SessionPrompt {
     readonly shell: (input: ShellInput) => Effect.Effect<MessageV2.WithParts>
     readonly command: (input: CommandInput) => Effect.Effect<MessageV2.WithParts>
     readonly resolvePromptParts: (template: string) => Effect.Effect<PromptInput["parts"]>
+    readonly ask: (input: AskInput) => Effect.Effect<string>
   }
 
   export class Service extends ServiceMap.Service<Service, Interface>()("@opencode/SessionPrompt") {}
@@ -1655,6 +1656,69 @@ NOTE: At any point in time through this workflow you should feel free to ask the
         return result
       })
 
+      const SIDE_QUESTION_INSTRUCTIONS = [
+        "This is a side question from the user. The main agent is NOT interrupted.",
+        "Answer using only what is already in the conversation context — you have NO tools.",
+        "Keep answers extremely concise — one or two sentences when possible.",
+        "Answer in a single response with no follow-up turns.",
+        "Do NOT suggest running commands or re-asking in the main conversation.",
+        "If the information is not in the conversation context, say so briefly.",
+      ].join("\n")
+
+      const ask = Effect.fn("SessionPrompt.ask")(function* (input: AskInput) {
+        const mdl = yield* provider.getModel(input.providerID, input.modelID)
+        const history = yield* sessions.messages({ sessionID: input.sessionID })
+        const msgs = yield* MessageV2.toModelMessagesEffect(history, mdl)
+        const lastUser = history.findLast((m) => m.info.role === "user")
+        const userInfo: MessageV2.User = lastUser
+          ? (lastUser.info as MessageV2.User)
+          : {
+              id: MessageID.ascending(),
+              sessionID: input.sessionID,
+              role: "user" as const,
+              time: { created: Date.now() },
+              agent: "build",
+              model: { providerID: input.providerID, modelID: input.modelID },
+            }
+        // Use the main agent's system prompt so the prefix matches the main
+        // conversation's cache key, enabling prompt cache hits.
+        const streamAgent = (yield* agents.get(userInfo.agent)) ?? (yield* agents.get("build"))
+        if (!streamAgent) throw new Error("no agent available for /ask")
+        const [skills, env, instructions] = yield* Effect.all([
+          Effect.promise(() => SystemPrompt.skills(streamAgent)),
+          Effect.promise(() => SystemPrompt.environment(mdl)),
+          instruction.system().pipe(Effect.orDie),
+        ])
+        const system = [...env, ...(skills ? [skills] : []), ...instructions]
+        // Wrap the side-question instructions + question in the user message so
+        // the system prefix stays identical to the main conversation.
+        const wrappedQuestion = `<side-question>\n${SIDE_QUESTION_INSTRUCTIONS}\n\nQuestion: ${input.question}\n</side-question>`
+        const text = yield* Effect.promise(async (signal) => {
+          const result = await LLM.stream({
+            agent: streamAgent,
+            user: userInfo,
+            system,
+            small: false,
+            tools: {},
+            model: mdl,
+            abort: signal,
+            sessionID: input.sessionID,
+            retries: 2,
+            messages: [
+              ...msgs,
+              {
+                role: "user" as const,
+                content: wrappedQuestion,
+              },
+            ],
+          })
+          return result.text
+        })
+        return text
+          .replace(/<think>[\s\S]*?<\/think>\s*/g, "")
+          .trim()
+      })
+
       return Service.of({
         cancel,
         prompt,
@@ -1662,6 +1726,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
         shell,
         command,
         resolvePromptParts,
+        ask,
       })
     }),
   )
@@ -1822,6 +1887,18 @@ NOTE: At any point in time through this workflow you should feel free to ask the
 
   export async function command(input: CommandInput) {
     return runPromise((svc) => svc.command(CommandInput.parse(input)))
+  }
+
+  export const AskInput = z.object({
+    sessionID: SessionID.zod,
+    question: z.string(),
+    providerID: ProviderID.zod,
+    modelID: ModelID.zod,
+  })
+  export type AskInput = z.infer<typeof AskInput>
+
+  export async function ask(input: AskInput) {
+    return runPromise((svc) => svc.ask(AskInput.parse(input)))
   }
 
   /** @internal Exported for testing */
