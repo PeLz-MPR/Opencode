@@ -3,9 +3,9 @@ import { Effect } from "effect"
 import fs from "fs/promises"
 import path from "path"
 import { Npm } from "@opencode-ai/core/npm"
+import { ProjectV2 } from "@opencode-ai/core/project"
 import { RuntimeFlags } from "@/effect/runtime-flags"
-import type { InstanceContext } from "@/project/instance"
-import { ProjectID } from "@/project/schema"
+import type { InstanceContext } from "@/project/instance-context"
 import * as LSPServer from "@/lsp/server"
 import { tmpdir } from "../fixture/fixture"
 
@@ -13,7 +13,7 @@ const createContext = (directory: string): InstanceContext => ({
   directory,
   worktree: directory,
   project: {
-    id: ProjectID.global,
+    id: ProjectV2.ID.global,
     worktree: directory,
     time: {
       created: 0,
