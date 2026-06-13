@@ -407,6 +407,19 @@ export function createServerSyncContextInner(_serverSDK?: ServerSDK) {
       setSessionTodo,
       retainedLimit: sessionMeta.get(key)?.limit,
       vcsCache: children.vcsCache.get(key),
+      loadCommand: () => {
+        void retry(() =>
+          sdkFor(directory)
+            .command.list()
+            .then((x) => setStore("command", x.data ?? [])),
+        ).catch((err) => {
+          showToast({
+            variant: "error",
+            title: language.t("toast.project.reloadFailed.title", { project: getFilename(directory) }),
+            description: formatServerError(err, language.t),
+          })
+        })
+      },
       loadLsp: () => {
         void queryClient.fetchQuery(queryOptionsApi.lsp(key))
       },
