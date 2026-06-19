@@ -1,6 +1,6 @@
 export * as Integration from "./integration"
 
-import { Cause, Clock, Context, Duration, Effect, Exit, Layer, Schedule, Schema, Scope, SynchronizedRef } from "effect"
+import { Cause, Clock, Context, Duration, Effect, Exit, Layer, Option, Schedule, Schema, Scope, SynchronizedRef } from "effect"
 import { castDraft, enableMapSet, type Draft } from "immer"
 import { Credential } from "./credential"
 import { IntegrationSchema } from "./integration/schema"
@@ -387,6 +387,9 @@ export const locationLayer = Layer.effect(
       return error instanceof Error ? error.message : String(error)
     }
 
+    // Decoder for legacy dynamic plugin auth success callback payloads (Ref: Issue #32101)
+    const decodeLegacySuccess = Schema.decodeUnknownOption(Credential.LegacySuccessValue)
+
     const settle = Effect.fnUntraced(function* (attemptID: AttemptID, exit: Exit.Exit<Credential.Info, unknown>) {
       const now = yield* Clock.currentTimeMillis
       const result = yield* SynchronizedRef.modify(attempts, (current) => {
@@ -399,13 +402,38 @@ export const locationLayer = Layer.effect(
       })
       if (!result) return
       if (Exit.isSuccess(exit)) {
+        let value = exit.value
+        const decodedOption = decodeLegacySuccess(value)
+        if (Option.isSome(decodedOption)) {
+          const legacy = decodedOption.value
+          if ("access" in legacy) {
+            value = new Credential.OAuth({
+              type: "oauth",
+              access: legacy.access,
+              refresh: legacy.refresh ?? "",
+              expires: legacy.expires ?? 0,
+              metadata: {
+                ...(legacy.accountId ? { clientId: legacy.accountId } : {}),
+                ...(legacy.enterpriseUrl ? { clientSecret: legacy.enterpriseUrl } : {}),
+                ...(legacy.metadata ?? {}),
+              },
+            })
+          } else {
+            value = new Credential.Key({
+              type: "key",
+              key: legacy.key,
+              metadata: legacy.metadata,
+            })
+          }
+        }
+
         yield* credentials.create({
           integrationID: result.integrationID,
           label: result.label,
           value:
-            exit.value.type === "oauth"
-              ? new Credential.OAuth({ ...exit.value, methodID: result.methodID })
-              : exit.value,
+            value.type === "oauth"
+              ? new Credential.OAuth({ ...value, methodID: result.methodID })
+              : value,
         })
         yield* events.publish(Event.Updated, {})
       }
