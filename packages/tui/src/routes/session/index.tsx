@@ -52,6 +52,7 @@ import type { PromptInfo } from "../../component/prompt/history"
 import { DialogConfirm } from "../../ui/dialog-confirm"
 import { DialogTimeline } from "./dialog-timeline"
 import { DialogForkFromTimeline } from "./dialog-fork-from-timeline"
+import { DialogSessionTree } from "./dialog-session-tree"
 import { DialogSessionRename } from "../../component/dialog-session-rename"
 import { Sidebar } from "./sidebar"
 import { SubagentFooter } from "./subagent-footer.tsx"
@@ -78,6 +79,7 @@ import { getScrollAcceleration } from "../../util/scroll"
 import { collapseToolOutput } from "../../util/collapse-tool-output"
 import { usePluginRuntime } from "../../plugin/runtime"
 import { DialogRetryAction } from "../../component/dialog-retry-action"
+import { DialogTeam } from "../../component/dialog-team"
 import { getRevertDiffFiles } from "../../util/revert-diff"
 import { OPENCODE_BASE_MODE, useBindings, useCommandShortcut, useOpencodeKeymap } from "../../keymap"
 import { PathFormatterProvider, usePathFormatter } from "../../context/path-format"
@@ -138,8 +140,14 @@ const sessionBindingCommands = [
   "session.export",
   "session.child.first",
   "session.parent",
+  "session.root",
+  "session.tree",
   "session.child.next",
   "session.child.previous",
+  "team.next",
+  "team.previous",
+  "team.lead",
+  "team.delegate.toggle",
 ] as const
 
 const sessionGlobalBindingCommands = [
@@ -193,17 +201,48 @@ export function Session() {
   const { theme } = useTheme()
   const promptRef = usePromptRef()
   const session = createMemo(() => sync.session.get(route.sessionID))
+  const sortSessions = (a: (typeof sync.data.session)[number], b: (typeof sync.data.session)[number]) =>
+    a.time.created - b.time.created || a.id.localeCompare(b.id)
 
   createEffect(() => {
     const title = Locale.truncate(session()?.title ?? "", 50)
     setEpilogue(sessionEpilogue({ title, sessionID: session()?.id }))
   })
   onCleanup(() => setEpilogue())
-  const children = createMemo(() => {
-    const parentID = session()?.parentID ?? session()?.id
+  const rootSession = createMemo(() => {
+    const root = (current: NonNullable<ReturnType<typeof session>>): NonNullable<ReturnType<typeof session>> => {
+      if (!current.parentID) return current
+      return root(sync.session.get(current.parentID) ?? current)
+    }
+    const current = session()
+    if (!current) return
+    return root(current)
+  })
+  const directChildren = createMemo(() =>
+    sync.data.session.filter((x) => x.parentID === route.sessionID).toSorted(sortSessions),
+  )
+  const siblings = createMemo(() => {
+    const current = session()
+    if (!current) return []
+    if (!current.parentID) return [current]
     return sync.data.session
-      .filter((x) => x.parentID === parentID || x.id === parentID)
-      .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .filter((x) => x.parentID === current.parentID)
+      .toSorted(sortSessions)
+  })
+  const descendants = createMemo(() => {
+    const root = rootSession()
+    if (!root) return []
+    const collect = (sessionID: string): (typeof sync.data.session) =>
+      sync.data.session
+        .filter((x) => x.parentID === sessionID)
+        .toSorted(sortSessions)
+        .flatMap((child) => [child, ...collect(child.id)])
+    return collect(root.id)
+  })
+  const sessionTree = createMemo(() => {
+    const root = rootSession()
+    if (!root) return []
+    return [root, ...descendants()]
   })
   const messages = createMemo(() => sync.data.message[route.sessionID] ?? [])
   const foregroundTasks = createMemo(() =>
@@ -221,11 +260,11 @@ export function Session() {
   )
   const permissions = createMemo(() => {
     if (session()?.parentID) return []
-    return children().flatMap((x) => sync.data.permission[x.id] ?? [])
+    return sessionTree().flatMap((x) => sync.data.permission[x.id] ?? [])
   })
   const questions = createMemo(() => {
     if (session()?.parentID) return []
-    return children().flatMap((x) => sync.data.question[x.id] ?? [])
+    return sessionTree().flatMap((x) => sync.data.question[x.id] ?? [])
   })
   const visible = createMemo(() => !session()?.parentID && permissions().length === 0 && questions().length === 0)
   const disabled = createMemo(() => permissions().length > 0 || questions().length > 0)
@@ -254,10 +293,13 @@ export function Session() {
   const [diffWrapMode] = kv.signal<"word" | "none">("diff_wrap_mode", "word")
   const [_animationsEnabled, _setAnimationsEnabled] = kv.signal("animations_enabled", true)
   const [showGenericToolOutput, setShowGenericToolOutput] = kv.signal("generic_tool_output_visibility", false)
+  const [selectedTeammate, setSelectedTeammate] = createSignal<string | null>(null)
+  const teamInfo = createMemo(() => sync.data.team[route.sessionID])
+  const teamMembers = createMemo(() => (teamInfo()?.members ?? []).filter((member) => member.sessionID && member.status !== "shutdown"))
 
   const wide = createMemo(() => dimensions().width > 120)
   const sidebarVisible = createMemo(() => {
-    if (session()?.parentID) return false
+    if (session()?.parentID && !teamInfo()) return false
     if (sidebarOpen()) return true
     if (sidebar() === "auto" && wide()) return true
     return false
@@ -427,23 +469,27 @@ export function Session() {
   }
 
   function moveFirstChild() {
-    if (children().length === 1) return
-    const next = children().find((x) => !!x.parentID)
+    const next = directChildren()[0]
     if (next) enterChild(next.id)
   }
 
   function moveChild(direction: number) {
-    if (children().length === 1) return
+    const sessions = siblings()
+    if (sessions.length <= 1) return
 
-    const sessions = children().filter((x) => !!x.parentID)
-    let next = sessions.findIndex((x) => x.id === session()?.id) - direction
+    let next = sessions.findIndex((x) => x.id === session()?.id) + direction
 
     if (next >= sessions.length) next = 0
     if (next < 0) next = sessions.length - 1
     if (sessions[next]) enterChild(sessions[next].id)
   }
 
-  function childSessionHandler(func: () => void) {
+  function moveRoot() {
+    const root = rootSession()
+    if (root) enterChild(root.id)
+  }
+
+  function subagentSessionHandler(func: () => void) {
     return () => {
       if (!session()?.parentID || dialog.stack.length > 0) return
       func()
@@ -1011,6 +1057,99 @@ export function Session() {
       },
     },
     {
+      title: "Team overview",
+      value: "team.overview",
+      category: "Team",
+      slash: {
+        name: "team",
+      },
+      enabled: !!teamInfo(),
+      run: () => {
+        dialog.replace(() => <DialogTeam />)
+      },
+    },
+    {
+      title: "Next teammate",
+      value: "team.next",
+      category: "Team",
+      hidden: true,
+      enabled: !!teamInfo() && teamMembers().length > 0,
+      run: () => {
+        const members = teamMembers()
+        if (!members.length) return
+        const current = selectedTeammate()
+        if (!current) {
+          setSelectedTeammate(members[0]!.name)
+          return
+        }
+        const index = members.findIndex((member) => member.name === current)
+        setSelectedTeammate(index < 0 || index === members.length - 1 ? null : members[index + 1]!.name)
+      },
+    },
+    {
+      title: "Previous teammate",
+      value: "team.previous",
+      category: "Team",
+      hidden: true,
+      enabled: !!teamInfo() && teamMembers().length > 0,
+      run: () => {
+        const members = teamMembers()
+        if (!members.length) return
+        const current = selectedTeammate()
+        if (!current) {
+          setSelectedTeammate(members[members.length - 1]!.name)
+          return
+        }
+        const index = members.findIndex((member) => member.name === current)
+        setSelectedTeammate(index <= 0 ? null : members[index - 1]!.name)
+      },
+    },
+    {
+      title: "Go to team lead",
+      value: "team.lead",
+      category: "Team",
+      hidden: true,
+      enabled: !!teamInfo(),
+      run: () => {
+        const info = teamInfo()
+        if (!info) return
+        for (const [sessionID, entry] of Object.entries(sync.data.team)) {
+          if (entry.teamName === info.teamName && entry.role === "lead") {
+            navigate({ type: "session", sessionID })
+            dialog.clear()
+            return
+          }
+        }
+      },
+    },
+    {
+      title: "Toggle delegate mode",
+      value: "team.delegate.toggle",
+      category: "Team",
+      slash: {
+        name: "delegate",
+      },
+      enabled: !!teamInfo() && teamInfo()?.role === "lead",
+      run: async () => {
+        const info = teamInfo()
+        if (!info) return
+        const response = await fetch(`${sdk.url}/team/${info.teamName}/delegate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: !info.delegate }),
+        })
+        if (!response.ok) {
+          toast.show({ message: "Failed to toggle delegate mode", variant: "error" })
+          return
+        }
+        const data = (await response.json()) as { delegate: boolean }
+        for (const [sessionID, entry] of Object.entries(sync.data.team)) {
+          if (entry.teamName === info.teamName) sync.set("team", sessionID, "delegate", data.delegate)
+        }
+        dialog.clear()
+      },
+    },
+    {
       title: "Background subagents",
       value: "session.background",
       category: "Session",
@@ -1029,6 +1168,7 @@ export function Session() {
       value: "session.child.first",
       category: "Session",
       hidden: true,
+      enabled: directChildren().length > 0,
       run: () => {
         dialog.clear()
         moveFirstChild()
@@ -1040,7 +1180,7 @@ export function Session() {
       category: "Session",
       hidden: true,
       enabled: !!session()?.parentID,
-      run: childSessionHandler(() => {
+      run: subagentSessionHandler(() => {
         const parentID = session()?.parentID
         if (parentID) {
           navigate({
@@ -1052,12 +1192,35 @@ export function Session() {
       }),
     },
     {
+      title: "Go to root session",
+      value: "session.root",
+      category: "Session",
+      hidden: true,
+      enabled: !!session()?.parentID,
+      run: subagentSessionHandler(() => {
+        dialog.clear()
+        moveRoot()
+      }),
+    },
+    {
+      title: "Session tree",
+      value: "session.tree",
+      category: "Session",
+      enabled: sessionTree().length > 1,
+      slash: {
+        name: "tree",
+      },
+      run: () => {
+        dialog.replace(() => <DialogSessionTree />)
+      },
+    },
+    {
       title: "Next child session",
       value: "session.child.next",
       category: "Session",
       hidden: true,
-      enabled: !!session()?.parentID,
-      run: childSessionHandler(() => {
+      enabled: !!session()?.parentID && siblings().length > 1,
+      run: subagentSessionHandler(() => {
         dialog.clear()
         moveChild(1)
       }),
@@ -1067,8 +1230,8 @@ export function Session() {
       value: "session.child.previous",
       category: "Session",
       hidden: true,
-      enabled: !!session()?.parentID,
-      run: childSessionHandler(() => {
+      enabled: !!session()?.parentID && siblings().length > 1,
+      run: subagentSessionHandler(() => {
         dialog.clear()
         moveChild(-1)
       }),
@@ -1308,6 +1471,8 @@ export function Session() {
                         toBottom()
                       }}
                       sessionID={route.sessionID}
+                      selectedTeammate={selectedTeammate()}
+                      onTeammateMessageSent={() => setSelectedTeammate(null)}
                       right={<pluginRuntime.Slot name="session_prompt_right" session_id={route.sessionID} />}
                     />
                   </pluginRuntime.Slot>

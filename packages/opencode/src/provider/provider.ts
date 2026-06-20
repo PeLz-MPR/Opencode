@@ -28,9 +28,12 @@ import { optionalOmitUndefined } from "@opencode-ai/core/schema"
 import { ProviderTransform } from "./transform"
 import { ProviderV2 } from "@opencode-ai/core/provider"
 import { ModelV2 } from "@opencode-ai/core/model"
+import { Instance } from "@/project/instance"
+import { InstanceRef } from "@/effect/instance-ref"
 import { ModelStatus } from "./model-status"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { ProviderError } from "./error"
+import { makeRuntime } from "@/effect/run-service"
 
 const OPENAI_HEADER_TIMEOUT_DEFAULT = 10_000
 
@@ -1971,5 +1974,20 @@ export const node = LayerNode.make(layer, [
   ModelsDev.node,
   RuntimeFlags.node,
 ])
+
+const legacyRuntime = makeRuntime(Service, defaultLayer)
+
+function legacyWithInstance<A, E, R>(effect: Effect.Effect<A, E, R>) {
+  const ctx = Instance.current()
+  return ctx ? effect.pipe(Effect.provideService(InstanceRef, ctx)) : effect
+}
+
+export const list = async () =>
+  (await legacyRuntime.runPromise((provider) => legacyWithInstance(provider.list()))) as Record<string, Info>
+
+export const getModel = (providerID: ProviderV2.ID, modelID: ModelV2.ID) =>
+  legacyRuntime.runPromise((provider) => legacyWithInstance(provider.getModel(providerID, modelID)))
+
+export const defaultModel = () => legacyRuntime.runPromise((provider) => legacyWithInstance(provider.defaultModel()))
 
 export * as Provider from "./provider"
