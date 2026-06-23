@@ -60,7 +60,7 @@ function isSkillFrontmatter(data: unknown): data is { name: string; description?
 
 export class InvalidError extends Schema.TaggedErrorClass<InvalidError>()("SkillInvalidError", {
   path: Schema.String,
-  message: Schema.optional(Schema.String),
+  message: Schema.String,
   issues: Schema.optional(Schema.Array(Issue)),
 }) {}
 
@@ -68,7 +68,11 @@ export class NameMismatchError extends Schema.TaggedErrorClass<NameMismatchError
   path: Schema.String,
   expected: Schema.String,
   actual: Schema.String,
-}) {}
+}) {
+  override get message() {
+    return `Skill name mismatch at ${this.path}: expected "${this.expected}", got "${this.actual}"`
+  }
+}
 
 export class NotFoundError extends Schema.TaggedErrorClass<NotFoundError>()("Skill.NotFoundError", {
   name: Schema.String,
