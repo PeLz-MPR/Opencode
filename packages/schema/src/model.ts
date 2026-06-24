@@ -1,7 +1,6 @@
 export * as Model from "./model"
 
 import { Schema } from "effect"
-import { ModelRequest } from "./model-request"
 import { Provider } from "./provider"
 import { withStatics } from "./schema"
 
@@ -42,34 +41,24 @@ export const Cost = Schema.Struct({
   }),
 })
 
-export const Api = Schema.Union([
-  Schema.Struct({
-    id: ID,
-    ...Provider.AISDK.fields,
-  }),
-  Schema.Struct({
-    id: ID,
-    ...Provider.Native.fields,
-  }),
-]).pipe(Schema.toTaggedUnion("type"))
-export type Api = typeof Api.Type
+export interface Variant extends Schema.Schema.Type<typeof Variant> {}
+export const Variant = Schema.Struct({
+  id: VariantID,
+  ...Provider.Overlays,
+})
 
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   id: ID,
+  modelID: ID.pipe(Schema.optional),
   providerID: Provider.ID,
   family: Family.pipe(Schema.optional),
   name: Schema.String,
-  api: Api,
+  package: Schema.String.pipe(Schema.optional),
+  aisdk: Schema.Literal(true).pipe(Schema.optional),
+  ...Provider.Overlays,
   capabilities: Capabilities,
-  request: Schema.Struct({
-    ...ModelRequest.Request.fields,
-    variant: Schema.String.pipe(Schema.optional),
-  }),
-  variants: Schema.Struct({
-    id: VariantID,
-    ...ModelRequest.Request.fields,
-  }).pipe(Schema.Array, Schema.mutable),
+  variants: Variant.pipe(Schema.Array, Schema.mutable, Schema.optional),
   time: Schema.Struct({
     released: Schema.Finite,
   }),
@@ -90,10 +79,7 @@ export const Info = Schema.Struct({
           id: modelID,
           providerID,
           name: modelID,
-          api: { id: modelID, type: "native", settings: {} },
           capabilities: { tools: false, input: [], output: [] },
-          request: { headers: {}, body: {}, generation: {}, options: {} },
-          variants: [],
           time: { released: 0 },
           cost: [],
           status: "active",
