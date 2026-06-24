@@ -74,6 +74,7 @@ export type Event =
   | EventTuiSessionSelect2
   | EventMcpToolsChanged
   | EventMcpBrowserOpenFailed
+  | EventProviderModelsUpdated
   | EventCommandExecuted
   | EventProjectUpdated
   | EventSessionStatus
@@ -1462,6 +1463,13 @@ export type GlobalEvent = {
         properties: {
           mcpName: string
           url: string
+        }
+      }
+    | {
+        id: string
+        type: "provider.models.updated"
+        properties: {
+          providerID: string
         }
       }
     | {
@@ -6752,6 +6760,14 @@ export type EventMcpBrowserOpenFailed = {
   properties: {
     mcpName: string
     url: string
+  }
+}
+
+export type EventProviderModelsUpdated = {
+  id: string
+  type: "provider.models.updated"
+  properties: {
+    providerID: string
   }
 }
 
