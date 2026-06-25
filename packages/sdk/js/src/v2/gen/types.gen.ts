@@ -4328,12 +4328,8 @@ export type V2EventModelsDevRefreshed = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "models-dev.refreshed"
   data: {
     [key: string]: unknown
@@ -4345,12 +4341,8 @@ export type V2EventIntegrationUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "integration.updated"
   data: {
     [key: string]: unknown
@@ -4362,12 +4354,8 @@ export type V2EventIntegrationConnectionUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "integration.connection.updated"
   data: {
     integrationID: string
@@ -4379,12 +4367,8 @@ export type V2EventCatalogUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "catalog.updated"
   data: {
     [key: string]: unknown
@@ -4396,12 +4380,12 @@ export type V2EventSessionCreated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.created"
   data: {
     sessionID: string
@@ -4414,12 +4398,12 @@ export type V2EventSessionUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.updated"
   data: {
     sessionID: string
@@ -4432,12 +4416,12 @@ export type V2EventSessionDeleted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.deleted"
   data: {
     sessionID: string
@@ -4450,12 +4434,12 @@ export type V2EventMessageUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "message.updated"
   data: {
     sessionID: string
@@ -4468,12 +4452,12 @@ export type V2EventMessageRemoved = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "message.removed"
   data: {
     sessionID: string
@@ -4486,12 +4470,12 @@ export type V2EventMessagePartUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "message.part.updated"
   data: {
     sessionID: string
@@ -4505,12 +4489,12 @@ export type V2EventMessagePartRemoved = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "message.part.removed"
   data: {
     sessionID: string
@@ -4524,12 +4508,12 @@ export type V2EventSessionNextAgentSwitched = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.agent.switched"
   data: {
     timestamp: number
@@ -4544,12 +4528,12 @@ export type V2EventSessionNextModelSwitched = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.model.switched"
   data: {
     timestamp: number
@@ -4568,12 +4552,12 @@ export type V2EventSessionNextMoved = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.moved"
   data: {
     timestamp: number
@@ -4588,12 +4572,12 @@ export type V2EventSessionNextPrompted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.prompted"
   data: {
     timestamp: number
@@ -4609,12 +4593,12 @@ export type V2EventSessionNextPromptAdmitted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.prompt.admitted"
   data: {
     timestamp: number
@@ -4630,12 +4614,12 @@ export type V2EventSessionNextContextUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.context.updated"
   data: {
     timestamp: number
@@ -4650,12 +4634,12 @@ export type V2EventSessionNextSynthetic = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.synthetic"
   data: {
     timestamp: number
@@ -4670,12 +4654,12 @@ export type V2EventSessionNextShellStarted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.shell.started"
   data: {
     timestamp: number
@@ -4691,12 +4675,12 @@ export type V2EventSessionNextShellEnded = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.shell.ended"
   data: {
     timestamp: number
@@ -4711,12 +4695,12 @@ export type V2EventSessionNextStepStarted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.step.started"
   data: {
     timestamp: number
@@ -4737,12 +4721,12 @@ export type V2EventSessionNextStepEnded = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.step.ended"
   data: {
     timestamp: number
@@ -4769,12 +4753,12 @@ export type V2EventSessionNextStepFailed = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.step.failed"
   data: {
     timestamp: number
@@ -4789,12 +4773,12 @@ export type V2EventSessionNextTextStarted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.text.started"
   data: {
     timestamp: number
@@ -4809,12 +4793,8 @@ export type V2EventSessionNextTextDelta = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.next.text.delta"
   data: {
     timestamp: number
@@ -4830,12 +4810,12 @@ export type V2EventSessionNextTextEnded = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.text.ended"
   data: {
     timestamp: number
@@ -4851,12 +4831,12 @@ export type V2EventSessionNextReasoningStarted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.reasoning.started"
   data: {
     timestamp: number
@@ -4876,12 +4856,8 @@ export type V2EventSessionNextReasoningDelta = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.next.reasoning.delta"
   data: {
     timestamp: number
@@ -4897,12 +4873,12 @@ export type V2EventSessionNextReasoningEnded = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.reasoning.ended"
   data: {
     timestamp: number
@@ -4923,12 +4899,12 @@ export type V2EventSessionNextToolInputStarted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.tool.input.started"
   data: {
     timestamp: number
@@ -4944,12 +4920,8 @@ export type V2EventSessionNextToolInputDelta = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.next.tool.input.delta"
   data: {
     timestamp: number
@@ -4965,12 +4937,12 @@ export type V2EventSessionNextToolInputEnded = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.tool.input.ended"
   data: {
     timestamp: number
@@ -4986,12 +4958,12 @@ export type V2EventSessionNextToolCalled = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.tool.called"
   data: {
     timestamp: number
@@ -5018,12 +4990,12 @@ export type V2EventSessionNextToolProgress = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.tool.progress"
   data: {
     timestamp: number
@@ -5042,12 +5014,12 @@ export type V2EventSessionNextToolSuccess = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.tool.success"
   data: {
     timestamp: number
@@ -5076,12 +5048,12 @@ export type V2EventSessionNextToolFailed = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.tool.failed"
   data: {
     timestamp: number
@@ -5106,12 +5078,12 @@ export type V2EventSessionNextRetried = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.retried"
   data: {
     timestamp: number
@@ -5126,12 +5098,12 @@ export type V2EventSessionNextCompactionStarted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.compaction.started"
   data: {
     timestamp: number
@@ -5146,12 +5118,8 @@ export type V2EventSessionNextCompactionDelta = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.next.compaction.delta"
   data: {
     timestamp: number
@@ -5166,12 +5134,12 @@ export type V2EventSessionNextCompactionEnded = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.compaction.ended"
   data: {
     timestamp: number
@@ -5188,12 +5156,12 @@ export type V2EventSessionNextRevertStaged = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.revert.staged"
   data: {
     timestamp: number
@@ -5213,12 +5181,12 @@ export type V2EventSessionNextRevertCleared = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.revert.cleared"
   data: {
     timestamp: number
@@ -5231,12 +5199,12 @@ export type V2EventSessionNextRevertCommitted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
+  location?: LocationRef
+  durable: {
     aggregateID: string
     seq: number
     version: number
   }
-  location?: LocationRef
   type: "session.next.revert.committed"
   data: {
     timestamp: number
@@ -5250,12 +5218,8 @@ export type V2EventMessagePartDelta = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "message.part.delta"
   data: {
     sessionID: string
@@ -5271,12 +5235,8 @@ export type V2EventSessionDiff = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.diff"
   data: {
     sessionID: string
@@ -5289,12 +5249,8 @@ export type V2EventSessionError = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.error"
   data: {
     sessionID?: string
@@ -5315,12 +5271,8 @@ export type V2EventInstallationUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "installation.updated"
   data: {
     version: string
@@ -5332,12 +5284,8 @@ export type V2EventInstallationUpdateAvailable = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "installation.update-available"
   data: {
     version: string
@@ -5349,12 +5297,8 @@ export type V2EventFileEdited = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "file.edited"
   data: {
     file: string
@@ -5366,12 +5310,8 @@ export type V2EventReferenceUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "reference.updated"
   data: {
     [key: string]: unknown
@@ -5383,12 +5323,8 @@ export type V2EventPermissionV2Asked = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "permission.v2.asked"
   data: {
     id: string
@@ -5408,12 +5344,8 @@ export type V2EventPermissionV2Replied = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "permission.v2.replied"
   data: {
     sessionID: string
@@ -5427,12 +5359,8 @@ export type V2EventPluginAdded = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "plugin.added"
   data: {
     id: string
@@ -5444,12 +5372,8 @@ export type V2EventProjectDirectoriesUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "project.directories.updated"
   data: {
     projectID: string
@@ -5461,12 +5385,8 @@ export type V2EventFileWatcherUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "file.watcher.updated"
   data: {
     file: string
@@ -5479,12 +5399,8 @@ export type V2EventPtyCreated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "pty.created"
   data: {
     info: Pty
@@ -5496,12 +5412,8 @@ export type V2EventPtyUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "pty.updated"
   data: {
     info: Pty
@@ -5513,12 +5425,8 @@ export type V2EventPtyExited = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "pty.exited"
   data: {
     id: string
@@ -5531,12 +5439,8 @@ export type V2EventPtyDeleted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "pty.deleted"
   data: {
     id: string
@@ -5548,12 +5452,8 @@ export type V2EventQuestionV2Asked = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "question.v2.asked"
   data: {
     id: string
@@ -5571,12 +5471,8 @@ export type V2EventQuestionV2Replied = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "question.v2.replied"
   data: {
     sessionID: string
@@ -5590,12 +5486,8 @@ export type V2EventQuestionV2Rejected = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "question.v2.rejected"
   data: {
     sessionID: string
@@ -5608,12 +5500,8 @@ export type V2EventTodoUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "todo.updated"
   data: {
     sessionID: string
@@ -5626,12 +5514,8 @@ export type V2EventLspUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "lsp.updated"
   data: {
     [key: string]: unknown
@@ -5643,12 +5527,8 @@ export type V2EventPermissionAsked = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "permission.asked"
   data: {
     id: string
@@ -5671,12 +5551,8 @@ export type V2EventPermissionReplied = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "permission.replied"
   data: {
     sessionID: string
@@ -5690,12 +5566,8 @@ export type V2EventTuiPromptAppend = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "tui.prompt.append"
   data: {
     text: string
@@ -5707,12 +5579,8 @@ export type V2EventTuiCommandExecute = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "tui.command.execute"
   data: {
     command:
@@ -5741,12 +5609,8 @@ export type V2EventTuiToastShow = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "tui.toast.show"
   data: {
     title?: string
@@ -5761,12 +5625,8 @@ export type V2EventTuiSessionSelect = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "tui.session.select"
   data: {
     /**
@@ -5781,12 +5641,8 @@ export type V2EventMcpToolsChanged = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "mcp.tools.changed"
   data: {
     server: string
@@ -5798,12 +5654,8 @@ export type V2EventMcpBrowserOpenFailed = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "mcp.browser.open.failed"
   data: {
     mcpName: string
@@ -5816,12 +5668,8 @@ export type V2EventCommandExecuted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "command.executed"
   data: {
     name: string
@@ -5836,12 +5684,8 @@ export type V2EventProjectUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "project.updated"
   data: {
     id: string
@@ -5873,12 +5717,8 @@ export type V2EventSessionStatus = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.status"
   data: {
     sessionID: string
@@ -5891,12 +5731,8 @@ export type V2EventSessionIdle = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.idle"
   data: {
     sessionID: string
@@ -5908,12 +5744,8 @@ export type V2EventQuestionAsked = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "question.asked"
   data: {
     id: string
@@ -5931,12 +5763,8 @@ export type V2EventQuestionReplied = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "question.replied"
   data: {
     sessionID: string
@@ -5950,12 +5778,8 @@ export type V2EventQuestionRejected = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "question.rejected"
   data: {
     sessionID: string
@@ -5968,12 +5792,8 @@ export type V2EventSessionCompacted = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "session.compacted"
   data: {
     sessionID: string
@@ -5985,12 +5805,8 @@ export type V2EventVcsBranchUpdated = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "vcs.branch.updated"
   data: {
     branch?: string
@@ -6002,12 +5818,8 @@ export type V2EventWorkspaceReady = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "workspace.ready"
   data: {
     name: string
@@ -6019,12 +5831,8 @@ export type V2EventWorkspaceFailed = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "workspace.failed"
   data: {
     message: string
@@ -6036,12 +5844,8 @@ export type V2EventWorkspaceStatus = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "workspace.status"
   data: {
     workspaceID: string
@@ -6054,12 +5858,8 @@ export type V2EventWorktreeReady = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "worktree.ready"
   data: {
     name: string
@@ -6072,12 +5872,8 @@ export type V2EventWorktreeFailed = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "worktree.failed"
   data: {
     message: string
@@ -6089,12 +5885,8 @@ export type V2EventServerConnected = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "server.connected"
   data: {
     [key: string]: unknown
@@ -6106,12 +5898,8 @@ export type V2EventGlobalDisposed = {
   metadata?: {
     [key: string]: unknown
   }
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
   location?: LocationRef
+  durable?: never
   type: "global.disposed"
   data: {
     [key: string]: unknown
