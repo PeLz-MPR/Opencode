@@ -9046,6 +9046,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/EventTuiSessionSelect"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EventTuiSessionDeselect"
                   }
                 ]
               }
@@ -9134,6 +9137,11 @@
                     "type": "string",
                     "pattern": "^ses",
                     "description": "Session ID to navigate to"
+                  },
+                  "parentID": {
+                    "type": "string",
+                    "pattern": "^ses",
+                    "description": "ID of the parent session if this is a subagent; absent for top-level sessions"
                   }
                 },
                 "required": ["sessionID"],
@@ -15467,6 +15475,9 @@
             "$ref": "#/components/schemas/Event.tui.session.select"
           },
           {
+            "$ref": "#/components/schemas/Event.tui.session.deselect"
+          },
+          {
             "$ref": "#/components/schemas/EventMcpToolsChanged"
           },
           {
@@ -19883,10 +19894,34 @@
                         "type": "string",
                         "pattern": "^ses",
                         "description": "Session ID to navigate to"
+                      },
+                      "parentID": {
+                        "type": "string",
+                        "pattern": "^ses",
+                        "description": "ID of the parent session if this is a subagent; absent for top-level sessions"
                       }
                     },
                     "required": ["sessionID"],
                     "additionalProperties": false
+                  }
+                },
+                "required": ["id", "type", "properties"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^evt_"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["tui.session.deselect"]
+                  },
+                  "properties": {
+                    "type": "object",
+                    "properties": {}
                   }
                 },
                 "required": ["id", "type", "properties"],
@@ -23330,10 +23365,30 @@
                 "type": "string",
                 "pattern": "^ses",
                 "description": "Session ID to navigate to"
+              },
+              "parentID": {
+                "type": "string",
+                "pattern": "^ses",
+                "description": "ID of the parent session if this is a subagent; absent for top-level sessions"
               }
             },
             "required": ["sessionID"],
             "additionalProperties": false
+          }
+        },
+        "required": ["type", "properties"],
+        "additionalProperties": false
+      },
+      "EventTuiSessionDeselect": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["tui.session.deselect"]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {}
           }
         },
         "required": ["type", "properties"],
@@ -23881,6 +23936,9 @@
             "$ref": "#/components/schemas/V2EventTuiSessionSelect"
           },
           {
+            "$ref": "#/components/schemas/V2EventTuiSessionDeselect"
+          },
+          {
             "$ref": "#/components/schemas/V2EventMcpToolsChanged"
           },
           {
@@ -24114,10 +24172,34 @@
                 "type": "string",
                 "pattern": "^ses",
                 "description": "Session ID to navigate to"
+              },
+              "parentID": {
+                "type": "string",
+                "pattern": "^ses",
+                "description": "ID of the parent session if this is a subagent; absent for top-level sessions"
               }
             },
             "required": ["sessionID"],
             "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "properties"],
+        "additionalProperties": false
+      },
+      "Event.tui.session.deselect": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["tui.session.deselect"]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {}
           }
         },
         "required": ["id", "type", "properties"],
@@ -35245,10 +35327,56 @@
                 "type": "string",
                 "pattern": "^ses",
                 "description": "Session ID to navigate to"
+              },
+              "parentID": {
+                "type": "string",
+                "pattern": "^ses",
+                "description": "ID of the parent session if this is a subagent; absent for top-level sessions"
               }
             },
             "required": ["sessionID"],
             "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "data"],
+        "additionalProperties": false
+      },
+      "V2EventTuiSessionDeselect": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "durable": {
+            "type": "object",
+            "properties": {
+              "aggregateID": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": ["aggregateID", "seq", "version"],
+            "additionalProperties": false
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationRef"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["tui.session.deselect"]
+          },
+          "data": {
+            "type": "object",
+            "properties": {}
           }
         },
         "required": ["id", "type", "data"],

@@ -27,6 +27,7 @@ import type {
   EventSubscribeResponses,
   EventTuiCommandExecute,
   EventTuiPromptAppend,
+  EventTuiSessionDeselect,
   EventTuiSessionSelect,
   EventTuiToastShow,
   ExperimentalCapabilitiesGetErrors,
@@ -4948,7 +4949,12 @@ export class Tui extends HeyApiClient {
     parameters?: {
       directory?: string
       workspace?: string
-      body?: EventTuiPromptAppend | EventTuiCommandExecute | EventTuiToastShow | EventTuiSessionSelect
+      body?:
+        | EventTuiPromptAppend
+        | EventTuiCommandExecute
+        | EventTuiToastShow
+        | EventTuiSessionSelect
+        | EventTuiSessionDeselect
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -4986,6 +4992,7 @@ export class Tui extends HeyApiClient {
       directory?: string
       workspace?: string
       sessionID?: string
+      parentID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -4997,6 +5004,7 @@ export class Tui extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "query", key: "workspace" },
             { in: "body", key: "sessionID" },
+            { in: "body", key: "parentID" },
           ],
         },
       ],
