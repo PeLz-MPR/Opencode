@@ -1,77 +1,136 @@
 export * as ProviderV2 from "./provider"
 
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { pathToFileURL } from "url"
 import { Provider } from "@opencode-ai/schema/provider"
-import { Integration } from "./integration"
-import { withStatics } from "./schema"
+import type { ProviderPackageDefinition } from "@opencode-ai/llm"
+import { Npm } from "./npm"
 import type { DeepMutable } from "./schema"
 
 export const ID = Provider.ID
 export type ID = typeof ID.Type
 
-// Temporary runtime schema until core catalog consumers migrate to the flat
-// package identity in @opencode-ai/schema.
-export interface AISDK extends Schema.Schema.Type<typeof AISDK> {}
-export const AISDK = Schema.Struct({
-  type: Schema.Literal("aisdk"),
+export const AISDK_PREFIX = "aisdk:"
+export const isAISDK = (packageName: string | undefined) => packageName?.startsWith(AISDK_PREFIX) ?? false
+export const aisdk = (packageName: string) => (isAISDK(packageName) ? packageName : `${AISDK_PREFIX}${packageName}`)
+export const packageName = (packageName: string | undefined) =>
+  isAISDK(packageName) ? packageName!.slice(AISDK_PREFIX.length) : packageName
+
+export class LoadError extends Schema.TaggedErrorClass<LoadError>()("ProviderV2.LoadError", {
   package: Schema.String,
-  url: Schema.String.pipe(Schema.optional),
-  settings: Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.optional),
+  cause: Schema.Defect(),
+}) {}
+export type ProviderPackage = ProviderPackageDefinition
+
+const packages = new Map<string, Promise<unknown>>()
+
+export const loadPackage = Effect.fn("ProviderV2.loadPackage")(function* (specifier: string, npm?: Npm.Interface) {
+  const resolved = yield* resolvePackage(specifier)
+  if (resolved) return yield* importPackage(specifier, resolved)
+  if (!npm) {
+    return yield* new LoadError({
+      package: specifier,
+      cause: new Error(`Provider package ${specifier} is not installed`),
+    })
+  }
+  const installed = yield* npm
+    .add(rootPackage(specifier))
+    .pipe(Effect.mapError((cause) => new LoadError({ package: specifier, cause })))
+  const entrypoint = yield* Effect.try({
+    try: () => import.meta.resolve(specifier, pathToFileURL(`${installed.directory}/`).href),
+    catch: (cause) => new LoadError({ package: specifier, cause }),
+  })
+  return yield* importPackage(specifier, entrypoint)
 })
 
-export interface Native extends Schema.Schema.Type<typeof Native> {}
-export const Native = Schema.Struct({
-  type: Schema.Literal("native"),
-  url: Schema.String.pipe(Schema.optional),
-  settings: Schema.Record(Schema.String, Schema.Unknown),
-})
+export function mergeOverlay(
+  base: Readonly<Record<string, unknown>> | undefined,
+  overlay: Readonly<Record<string, unknown>> | undefined,
+): Record<string, unknown> | undefined {
+  if (base === undefined) return overlay && { ...overlay }
+  if (overlay === undefined) return { ...base }
+  return Object.fromEntries(
+    new Set([...Object.keys(base), ...Object.keys(overlay)]).values().map((key) => {
+      const left = base[key]
+      const right = overlay[key]
+      if (right === undefined) return [key, left]
+      if (
+        typeof left === "object" &&
+        left !== null &&
+        !Array.isArray(left) &&
+        typeof right === "object" &&
+        right !== null &&
+        !Array.isArray(right)
+      )
+        return [
+          key,
+          mergeOverlay(left as Readonly<Record<string, unknown>>, right as Readonly<Record<string, unknown>>),
+        ]
+      return [key, right]
+    }),
+  )
+}
 
-export const Api = Schema.Union([AISDK, Native]).pipe(Schema.toTaggedUnion("type"))
-export type Api = typeof Api.Type
+export function mergeHeaders(
+  base: Readonly<Record<string, string>> | undefined,
+  overlay: Readonly<Record<string, string>> | undefined,
+) {
+  if (base === undefined) return overlay && { ...overlay }
+  if (overlay === undefined) return { ...base }
+  return Object.fromEntries(
+    [...Object.entries(base), ...Object.entries(overlay)]
+      .reduce((result, entry) => {
+        result.set(entry[0].toLowerCase(), entry)
+        return result
+      }, new Map<string, [string, string]>())
+      .values(),
+  )
+}
 
 export const Request = Provider.Request
 export type Request = Provider.Request
 
-export interface Info extends Schema.Schema.Type<typeof Info> {}
-export const Info = Schema.Struct({
-  id: ID,
-  integrationID: Integration.ID.pipe(Schema.optional),
-  name: Schema.String,
-  disabled: Schema.Boolean.pipe(Schema.optional),
-  api: Api,
-  request: Request,
-})
-  .annotate({ identifier: "ProviderV2.Info" })
-  .pipe(
-    withStatics((schema) => ({
-      empty: (id: ID) =>
-        schema.make({
-          id,
-          name: id,
-          api: { type: "native", settings: {} },
-          request: { headers: {}, body: {} },
-        }),
-    })),
-  )
+export const Info = Provider.Info
+export type Info = Provider.Info
 
-export type MutableApi<T extends Api = Api> = T extends Api
-  ? Omit<DeepMutable<T>, "settings"> & (undefined extends T["settings"] ? { settings?: any } : { settings: any })
-  : never
+export type MutableInfo = DeepMutable<Info>
 
-export type MutableInfo = Omit<DeepMutable<Info>, "api"> & { api: MutableApi }
-
-export function flatten(info: Info): Provider.Info {
-  return Provider.Info.make({
-    id: info.id,
-    integrationID: info.integrationID,
-    name: info.name,
-    disabled: info.disabled,
-    package: info.api.type === "aisdk" ? `aisdk:${info.api.package}` : "",
-    settings: {
-      ...info.api.settings,
-      ...(info.api.url === undefined ? {} : { baseURL: info.api.url }),
-    },
-    headers: info.request.headers,
-    body: info.request.body,
+const resolvePackage = (specifier: string) =>
+  Effect.sync(() => {
+    if (specifier.startsWith("file://") || specifier.startsWith("@opencode-ai/llm/")) return specifier
+    try {
+      return import.meta.resolve(specifier)
+    } catch {
+      return undefined
+    }
   })
+
+const importPackage = Effect.fn("ProviderV2.importPackage")(function* (specifier: string, entrypoint: string) {
+  const module = yield* Effect.tryPromise({
+    try: () => {
+      const existing = packages.get(entrypoint)
+      if (existing) return existing
+      const loaded = import(entrypoint)
+      packages.set(entrypoint, loaded)
+      return loaded
+    },
+    catch: (cause) => new LoadError({ package: specifier, cause }),
+  })
+  if (!isProviderPackage(module)) {
+    return yield* new LoadError({
+      package: specifier,
+      cause: new Error(`Provider package ${specifier} does not export model(modelID, settings)`),
+    })
+  }
+  return module
+})
+
+function isProviderPackage(input: unknown): input is ProviderPackageDefinition {
+  return typeof input === "object" && input !== null && "model" in input && typeof input.model === "function"
+}
+
+function rootPackage(specifier: string) {
+  const parts = specifier.split("/")
+  if (specifier.startsWith("@")) return parts.slice(0, 2).join("/")
+  return parts[0]
 }
