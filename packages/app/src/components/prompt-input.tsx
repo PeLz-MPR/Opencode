@@ -1381,6 +1381,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
   const newSession = () => props.variant === "new-session"
   const showAgentControl = createMemo(() => props.controls.agents.visible && props.controls.agents.options.length > 0)
+  // Worktree send only applies to brand-new sessions (no session id yet) in a git project.
+  // This is independent of the layout variant so it works in both the new and legacy composers.
+  const showWorktreeSend = createMemo(() => !props.controls.session.id && sync().project?.vcs === "git")
   const agentControlState = createMemo<ComposerAgentControlState>(() => ({
     title: language.t("command.agent.cycle"),
     keybind: command.keybindParts("agent.cycle"),
@@ -1569,6 +1572,25 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                     </div>
                   </Show>
                 </div>
+                <Show when={showWorktreeSend()}>
+                  <TooltipV2 placement="top" value={language.t("prompt.action.sendInWorktree")}>
+                    <IconButton
+                      data-action="prompt-submit-worktree"
+                      type="button"
+                      disabled={!working() && blank()}
+                      tabIndex={store.mode === "normal" ? undefined : -1}
+                      icon="branch"
+                      variant="ghost"
+                      class="size-7 rounded-md p-[6px] text-v2-icon-icon-muted disabled:opacity-50"
+                      style={buttons()}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        void handleSubmit(event, { worktree: "create" })
+                      }}
+                      aria-label={language.t("prompt.action.sendInWorktree")}
+                    />
+                  </TooltipV2>
+                </Show>
                 <TooltipV2 placement="top" inactive={!working() && blank()} value={tip()}>
                   <IconButton
                     data-action="prompt-submit"
@@ -1707,6 +1729,24 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 />
 
                 <div class="flex items-center gap-1 pointer-events-auto">
+                  <Show when={showWorktreeSend()}>
+                    <Tooltip placement="top" value={language.t("prompt.action.sendInWorktree")}>
+                      <IconButton
+                        data-action="prompt-submit-worktree"
+                        type="button"
+                        disabled={!working() && blank()}
+                        tabIndex={store.mode === "normal" ? undefined : -1}
+                        icon="branch"
+                        variant="ghost"
+                        class="size-8"
+                        onClick={(event) => {
+                          event.preventDefault()
+                          void handleSubmit(event, { worktree: "create" })
+                        }}
+                        aria-label={language.t("prompt.action.sendInWorktree")}
+                      />
+                    </Tooltip>
+                  </Show>
                   <Tooltip placement="top" inactive={!working() && blank()} value={tip()}>
                     <IconButton
                       data-action="prompt-submit"

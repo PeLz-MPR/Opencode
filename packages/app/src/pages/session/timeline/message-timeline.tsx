@@ -53,6 +53,7 @@ import type {
   UserMessage,
 } from "@opencode-ai/sdk/v2"
 import { showToast } from "@/utils/toast"
+import { base64Encode } from "@opencode-ai/core/util/encode"
 import { getDirectory, getFilename } from "@opencode-ai/core/util/path"
 import { Popover as KobaltePopover } from "@kobalte/core/popover"
 import { normalize } from "@opencode-ai/session-ui/session-diff"
@@ -63,6 +64,7 @@ import { useDialog } from "@opencode-ai/ui/context/dialog"
 import { useLanguage } from "@/context/language"
 import { useSessionKey } from "@/pages/session/session-layout"
 import { useServerSDK } from "@/context/server-sdk"
+import { useServerSync } from "@/context/server-sync"
 import { usePlatform } from "@/context/platform"
 import { useSettings } from "@/context/settings"
 import { useTabs } from "@/context/tabs"
@@ -140,7 +142,12 @@ function TimelineThinkingRow(props: { reasoningHeading?: string; showReasoningSu
   )
 }
 
-function TimelineDiffSummaryRow(props: { diffs: SummaryDiff[] }) {
+function TimelineDiffSummaryRow(props: {
+  diffs: SummaryDiff[]
+  inWorktree?: boolean
+  mergeBusy?: boolean
+  onMergeToMain?: () => void
+}) {
   const language = useLanguage()
   const maxFiles = 10
   const [state, setState] = createStore({
@@ -168,6 +175,18 @@ function TimelineDiffSummaryRow(props: { diffs: SummaryDiff[] }) {
           <span data-slot="session-turn-diffs-toggle" onClick={() => setState("showAll", !showAll())}>
             {showAll() ? language.t("ui.sessionTurn.diffs.showLess") : language.t("ui.sessionTurn.diffs.showAll")}
           </span>
+        </Show>
+        <Show when={props.inWorktree}>
+          <Button
+            size="small"
+            icon="branch"
+            variant="secondary"
+            class="ml-auto shrink-0"
+            disabled={props.mergeBusy}
+            onClick={() => props.onMergeToMain?.()}
+          >
+            {language.t("session.review.mergeToMain")}
+          </Button>
         </Show>
       </div>
       <div data-component="session-turn-diffs-content">
@@ -259,6 +278,7 @@ export function MessageTimeline(props: {
 
   const navigate = useNavigate()
   const serverSDK = useServerSDK()
+  const serverSync = useServerSync()
   const sdk = useSDK()
   const sync = useSync()
   const settings = useSettings()
@@ -279,7 +299,111 @@ export function MessageTimeline(props: {
     if (!id) return idle
     return sync().data.session_status[id] ?? idle
   })
+  // True when the current session runs in a git worktree (not the project's main checkout),
+  // which is the only case where merging back into main is meaningful.
+  const inWorktree = createMemo(() => {
+    const project = sync().project
+    return !!project && sync().directory !== project.worktree
+  })
+
+  const [mergeBusy, setMergeBusy] = createSignal(false)
+  const handleMergeToMain = async () => {
+    if (mergeBusy()) return
+    const id = sessionID()
+    const project = sync().project
+    if (!id || !project) return
+    const mainCheckout = project.worktree
+
+    setMergeBusy(true)
+    try {
+      // Preflight: refuse to merge if the main checkout has uncommitted changes,
+      // since the squash merge will check out the default branch and commit there.
+      const mainClient = sdk().createClient({ directory: mainCheckout, throwOnError: true })
+      const dirty = await mainClient.vcs
+        .status()
+        .then((x) => x.data ?? [])
+        .catch(() => [] as { file: string }[])
+      if (dirty.length > 0) {
+        showToast({
+          title: language.t("session.review.mergeToMain.unclean.title"),
+          description: language.t("session.review.mergeToMain.unclean.description", {
+            files: dirty
+              .slice(0, 8)
+              .map((f) => f.file)
+              .join(", "),
+          }),
+          variant: "error",
+        })
+        return
+      }
+
+      await sdk().client.session.promptAsync({
+        sessionID: id,
+        parts: [
+          {
+            type: "text",
+            text: [
+              "Please merge this worktree's changes back into the project's default branch.",
+              "1. Commit any uncommitted changes in this worktree with a clear message (do NOT push).",
+              "2. Then call the `worktree_merge_request` tool with a `summary` of what this worktree",
+              "   accomplished and a recommended `squashCommitMessage`.",
+              "Do not perform the squash merge yourself; the tool starts a dedicated session in the main checkout.",
+            ].join("\n"),
+          },
+        ],
+      })
+      showToast({
+        title: language.t("session.review.mergeToMain.starting"),
+        variant: "success",
+      })
+    } catch (err) {
+      showToast({
+        title: language.t("common.requestFailed"),
+        description: errorMessage(err),
+        variant: "error",
+      })
+    } finally {
+      setMergeBusy(false)
+    }
+  }
+
   const sessionMessages = createMemo(() => (sessionID() ? (sync().data.message[sessionID()!] ?? []) : []))
+  // Auto-navigate to the merge session created by `worktree_merge_request`.
+  // The tool runs in this (worktree) session but creates a new session in the
+  // project's main checkout, returning its id/directory in the completed tool
+  // part's metadata. `mountedAt` skips merge parts that already existed when the
+  // view opened (so reopening an old session does not redirect), and
+  // `navigatedFor` dedupes the repeated `message.part.updated` pushes for one
+  // part.
+  const mountedAt = Date.now()
+  const [navigatedFor, setNavigatedFor] = createSignal<string | undefined>(undefined)
+  createEffect(() => {
+    const id = sessionID()
+    if (!id) return
+    for (const message of sessionMessages()) {
+      for (const part of getMsgParts(message.id)) {
+        if (part.type !== "tool" || part.tool !== "worktree_merge_request") continue
+        if (part.state.status !== "completed" && part.state.status !== "error") continue
+        if (part.state.time.start < mountedAt) continue
+        if (navigatedFor() === part.callID) continue
+
+        if (part.state.status === "error") {
+          setNavigatedFor(part.callID)
+          showToast({ title: language.t("session.review.mergeToMain.failed"), variant: "error" })
+          return
+        }
+        const targetSessionID = part.state.metadata?.targetSessionID
+        const targetDirectory = part.state.metadata?.targetDirectory
+        if (typeof targetSessionID !== "string" || typeof targetDirectory !== "string") continue
+        setNavigatedFor(part.callID)
+        // Warm the target directory's store so the merge session view does not
+        // flash empty while its DirectoryDataProvider boots.
+        serverSync().child(targetDirectory)
+        navigate(`/${base64Encode(targetDirectory)}/session/${targetSessionID}`)
+        return
+      }
+    }
+  })
   const info = createMemo(() => {
     const id = sessionID()
     if (!id) return
@@ -1189,7 +1313,12 @@ export function MessageTimeline(props: {
         return (
           <TimelineRowFrame row={diffSummaryRow}>
             <div data-slot="session-turn-message-container" class="w-full px-4 md:px-5">
-              <TimelineDiffSummaryRow diffs={diffSummaryRow().diffs} />
+              <TimelineDiffSummaryRow
+                diffs={diffSummaryRow().diffs}
+                inWorktree={inWorktree()}
+                mergeBusy={mergeBusy()}
+                onMergeToMain={handleMergeToMain}
+              />
             </div>
           </TimelineRowFrame>
         )
