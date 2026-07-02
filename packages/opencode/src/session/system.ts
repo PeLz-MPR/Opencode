@@ -47,7 +47,7 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SystemPrompt") {}
 
-const layer = Layer.effect(
+export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const skill = yield* Skill.Service
@@ -139,5 +139,6 @@ export const node = LayerNode.make({
   layer: layer,
   deps: [Skill.node, MCP.node, locationServiceMapNode],
 })
+export const defaultLayer = layer
 
 export * as SystemPrompt from "./system"
