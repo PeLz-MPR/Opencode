@@ -29,6 +29,9 @@ import { WebSearchTool } from "./websearch"
 import { LspTool } from "./lsp"
 import * as Truncate from "./truncate"
 import { ApplyPatchTool } from "./apply_patch"
+import { MonitorTool } from "./monitor"
+import { MonitorStopTool } from "./monitor-stop"
+import { MonitorListTool } from "./monitor-list"
 import { Glob } from "@opencode-ai/core/util/glob"
 import path from "path"
 import { pathToFileURL } from "url"
@@ -95,6 +98,9 @@ const layer = Layer.effect(
     const todo = yield* TodoWriteTool
     const lsptool = yield* LspTool
     const plan = yield* PlanExitTool
+    const monitor = yield* MonitorTool
+    const monitorstop = yield* MonitorStopTool
+    const monitorlist = yield* MonitorListTool
     const webfetch = yield* WebFetchTool
     const websearch = yield* WebSearchTool
     const shell = yield* ShellTool
@@ -211,6 +217,9 @@ const layer = Layer.effect(
           question: Tool.init(question),
           lsp: Tool.init(lsptool),
           plan: Tool.init(plan),
+          monitor: Tool.init(monitor),
+          monitorStop: Tool.init(monitorstop),
+          monitorList: Tool.init(monitorlist),
         })
 
         return {
@@ -232,6 +241,7 @@ const layer = Layer.effect(
             tool.patch,
             ...(flags.experimentalLspTool ? [tool.lsp] : []),
             ...(flags.experimentalPlanMode && flags.client === "cli" ? [tool.plan] : []),
+            ...(flags.experimentalMonitor ? [tool.monitor, tool.monitorStop, tool.monitorList] : []),
           ],
           task: tool.task,
           read: tool.read,
