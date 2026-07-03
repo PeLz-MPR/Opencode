@@ -2,6 +2,8 @@ export * as BuiltInTools from "./builtins"
 
 import { makeLocationNode } from "../effect/app-node"
 import { Layer } from "effect"
+import { BackgroundJob } from "../background-job"
+import { ShellJob } from "../shell-job"
 import { BashTool } from "./bash"
 import { ApplyPatchTool } from "./apply-patch"
 import { EditTool } from "./edit"
@@ -28,6 +30,21 @@ import { WriteTool } from "./write"
  * repo_clone, repo_overview, plan_exit, and Rune/code mode. Keep MCP and plugin
  * transforms separate from this static built-in list.
  */
+export const locationLayer = Layer.mergeAll(
+  ApplyPatchTool.layer,
+  BashTool.layer,
+  EditTool.layer,
+  GlobTool.layer,
+  GrepTool.layer,
+  QuestionTool.layer,
+  ReadTool.layer.pipe(Layer.provide(ReadToolFileSystem.layer)),
+  SkillTool.layer,
+  TodoWriteTool.layer,
+  WebFetchTool.layer,
+  WebSearchTool.layer.pipe(Layer.provide(WebSearchTool.defaultConfigLayer)),
+  WriteTool.layer,
+).pipe(Layer.provide(ShellJob.defaultLayer), Layer.provide(BackgroundJob.defaultLayer))
+
 export const node = makeLocationNode({
   name: "built-in-tools",
   layer: Layer.empty,
@@ -44,5 +61,7 @@ export const node = makeLocationNode({
     WebFetchTool.node,
     WebSearchTool.node,
     WriteTool.node,
+    ShellJob.node,
+    BackgroundJob.node,
   ],
 })

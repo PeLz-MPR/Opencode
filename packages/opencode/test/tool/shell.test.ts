@@ -15,13 +15,17 @@ import { Agent } from "../../src/agent/agent"
 import { Truncate } from "@/tool/truncate"
 import { SessionID, MessageID } from "../../src/session/schema"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
+import { AppProcess } from "@opencode-ai/core/process"
+import { BackgroundJob } from "@/background/job"
 import { FSUtil } from "@opencode-ai/core/fs-util"
+import { ShellJob } from "@opencode-ai/core/shell-job"
 import { Plugin } from "../../src/plugin"
 import { testEffect } from "../lib/effect"
 import { Tool } from "@/tool/tool"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { InstanceStore } from "@/project/instance-store"
 
+const backgroundLayer = BackgroundJob.defaultLayer
 const shellLayer = Layer.mergeAll(
   LayerNode.compile(
     LayerNode.group([
@@ -32,6 +36,8 @@ const shellLayer = Layer.mergeAll(
       Config.node,
       Agent.node,
       RuntimeFlags.node,
+      BackgroundJob.node,
+      ShellJob.node,
     ]),
   ),
   testInstanceStoreLayer,

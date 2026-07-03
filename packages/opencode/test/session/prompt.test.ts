@@ -48,6 +48,8 @@ import { Snapshot } from "../../src/snapshot"
 import { ToolRegistry } from "@/tool/registry"
 import { Truncate } from "@/tool/truncate"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
+import { AppProcess } from "@opencode-ai/core/process"
+import { ShellJob } from "@opencode-ai/core/shell-job"
 import { Ripgrep } from "@opencode-ai/core/ripgrep"
 import { Format } from "../../src/format"
 import { TestInstance } from "../fixture/fixture"
@@ -156,14 +158,6 @@ const lsp = Layer.succeed(
   }),
 )
 
-const processorCreateStarted: Array<() => void> = []
-const blockingProcessor = Layer.succeed(
-  SessionProcessor.Service,
-  SessionProcessor.Service.of({
-    create: () => Effect.sync(() => processorCreateStarted.shift()?.()).pipe(Effect.andThen(Effect.never)),
-  }),
-)
-
 const runtimeFlags = RuntimeFlags.layer({ experimentalEventSystem: true })
 
 const testLLMServerNode = LayerNode.make({ service: TestLLMServer, layer: TestLLMServer.layer, deps: [] })
@@ -186,6 +180,7 @@ const promptRoot = LayerNode.group([
   MCP.node,
   FSUtil.node,
   BackgroundJob.node,
+  ShellJob.node,
   SessionStatus.node,
   SessionRunState.node,
   Database.node,

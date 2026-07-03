@@ -5,6 +5,7 @@ import { PlanExitTool } from "./plan"
 import { Session } from "@/session/session"
 import { QuestionTool } from "./question"
 import { ShellTool } from "./shell"
+import { ShellCancelTool, ShellLogsTool, ShellStatusTool, ShellWaitTool } from "./shell-job"
 import { EditTool } from "./edit"
 import { GlobTool } from "./glob"
 import { GrepTool } from "./grep"
@@ -35,6 +36,8 @@ import { pathToFileURL } from "url"
 import { Effect, Layer, Context } from "effect"
 import { ChildProcessSpawner } from "effect/unstable/process/ChildProcessSpawner"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
+import { AppProcess } from "@opencode-ai/core/process"
+import { ShellJob } from "@opencode-ai/core/shell-job"
 import { Format } from "../format"
 import { InstanceState } from "@/effect/instance-state"
 import { EffectBridge } from "@/effect/bridge"
@@ -55,6 +58,12 @@ import { ModelV2 } from "@opencode-ai/core/model"
 export function webSearchEnabled(providerID: ProviderV2.ID, flags = { exa: false, parallel: false }) {
   return providerID === ProviderV2.ID.opencode || flags.exa || flags.parallel
 }
+
+const backgroundLayer = BackgroundJob.defaultLayer
+const shellJobLayer = ShellJob.defaultLayer.pipe(
+  Layer.provide(AppProcess.defaultLayer),
+  Layer.provide(backgroundLayer),
+)
 
 type TaskDef = Tool.InferDef<typeof TaskTool>
 type ReadDef = Tool.InferDef<typeof ReadTool>
@@ -98,6 +107,10 @@ const layer = Layer.effect(
     const webfetch = yield* WebFetchTool
     const websearch = yield* WebSearchTool
     const shell = yield* ShellTool
+    const shellStatus = yield* ShellStatusTool
+    const shellWait = yield* ShellWaitTool
+    const shellCancel = yield* ShellCancelTool
+    const shellLogs = yield* ShellLogsTool
     const globtool = yield* GlobTool
     const writetool = yield* WriteTool
     const edit = yield* EditTool
@@ -197,6 +210,10 @@ const layer = Layer.effect(
         const tool = yield* Effect.all({
           invalid: Tool.init(invalid),
           shell: Tool.init(shell),
+          shell_status: Tool.init(shellStatus),
+          shell_wait: Tool.init(shellWait),
+          shell_cancel: Tool.init(shellCancel),
+          shell_logs: Tool.init(shellLogs),
           read: Tool.init(read),
           glob: Tool.init(globtool),
           grep: Tool.init(greptool),
@@ -219,6 +236,10 @@ const layer = Layer.effect(
             tool.invalid,
             ...(questionEnabled ? [tool.question] : []),
             tool.shell,
+            tool.shell_status,
+            tool.shell_wait,
+            tool.shell_cancel,
+            tool.shell_logs,
             tool.read,
             tool.glob,
             tool.grep,
@@ -314,6 +335,30 @@ const layer = Layer.effect(
   }),
 )
 
+export const defaultLayer = Layer.suspend(() =>
+  layer
+    .pipe(
+      Layer.provide(Config.defaultLayer),
+      Layer.provide(Plugin.defaultLayer),
+      Layer.provide(Question.defaultLayer),
+      Layer.provide(Todo.defaultLayer),
+      Layer.provide(Skill.defaultLayer),
+      Layer.provide(Agent.defaultLayer),
+      Layer.provide(Session.defaultLayer),
+      Layer.provide(backgroundLayer),
+      Layer.provide(shellJobLayer),
+      Layer.provide(Provider.defaultLayer),
+      Layer.provide(LSP.defaultLayer),
+      Layer.provide(Instruction.defaultLayer),
+      Layer.provide(FSUtil.defaultLayer),
+      Layer.provide(EventV2Bridge.defaultLayer),
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provide(Format.defaultLayer),
+      Layer.provide(CrossSpawnSpawner.defaultLayer),
+      Layer.provide(Truncate.defaultLayer),
+    )
+    .pipe(Layer.provide(Database.defaultLayer), Layer.provide(RuntimeFlags.defaultLayer)),
+)
 function isZodType(value: unknown): value is z.ZodType {
   return typeof value === "object" && value !== null && "_zod" in value
 }
@@ -392,7 +437,11 @@ function isJsonSchemaObject(value: unknown): value is Record<string, unknown> {
 
 export const node = LayerNode.make({
   service: Service,
-  layer,
+  layer: layer.pipe(
+    Layer.provide(Ripgrep.defaultLayer),
+    Layer.provide(backgroundLayer),
+    Layer.provide(shellJobLayer),
+  ),
   deps: [
     Config.node,
     Plugin.node,
