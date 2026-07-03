@@ -77,7 +77,7 @@ export function SessionSidePanel(props: {
   const reviewTab = createMemo(() => isDesktop())
   const panelWidth = createMemo(() => {
     if (!open()) return "0px"
-    if (reviewOpen()) return "auto"
+    if (reviewOpen()) return `${layout.session.width()}px`
     return `${layout.fileTree.width()}px`
   })
   const treeWidth = createMemo(() => (fileOpen() ? `${layout.fileTree.width()}px` : "0px"))
@@ -151,6 +151,7 @@ export function SessionSidePanel(props: {
     hasReview: props.canReview,
   })
   const contextOpen = tabState.contextOpen
+  const filesOpen = tabState.filesOpen
   const openedTabs = tabState.openedTabs
   const activeTab = tabState.activeTab
   const activeFileTab = tabState.activeFileTab
@@ -225,10 +226,24 @@ export function SessionSidePanel(props: {
           "transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[width] motion-reduce:transition-none":
             !props.size.active() && !props.reviewSnap,
           "rounded-[10px] shadow-[var(--v2-elevation-raised)] overflow-hidden": settings.general.newLayoutDesigns(),
-          "flex-1": reviewOpen(),
         }}
         style={{ width: panelWidth() }}
       >
+        <Show when={reviewOpen()}>
+          <div onPointerDown={() => props.size.start()}>
+            <ResizeHandle
+              direction="horizontal"
+              edge="start"
+              size={layout.session.width()}
+              min={320}
+              max={typeof window === "undefined" ? 560 : Math.min(560, window.innerWidth * 0.34)}
+              onResize={(width) => {
+                props.size.touch()
+                layout.session.resize(width)
+              }}
+            />
+          </div>
+        </Show>
         <Show when={open()}>
           <div
             class="size-full flex"
@@ -299,6 +314,9 @@ export function SessionSidePanel(props: {
                             </div>
                           </Tabs.Trigger>
                         </Show>
+                        <Tabs.Trigger value="files">
+                          <div>{language.t("session.tab.files")}</div>
+                        </Tabs.Trigger>
                         <SortableProvider ids={openedTabs()}>
                           <For each={openedTabs()}>{(tab) => <SortableTab tab={tab} onTabClose={tabs().close} />}</For>
                         </SortableProvider>
@@ -353,6 +371,25 @@ export function SessionSidePanel(props: {
                         </Show>
                       </Tabs.Content>
                     </Show>
+
+                    <Tabs.Content value="files" class="flex flex-col h-full overflow-hidden contain-strict">
+                      <Show when={activeTab() === "files" || filesOpen()}>
+                        <div class="relative flex-1 min-h-0 overflow-hidden bg-background-stronger px-3 py-0">
+                          <Switch>
+                            <Match when={nofiles()}>{empty(language.t("session.files.empty"))}</Match>
+                            <Match when={true}>
+                              <FileTree
+                                path=""
+                                class="pt-3"
+                                modified={diffFiles()}
+                                kinds={kinds()}
+                                onFileClick={(node) => openTab(file.tab(node.path))}
+                              />
+                            </Match>
+                          </Switch>
+                        </div>
+                      </Show>
+                    </Tabs.Content>
 
                     <Show when={activeFileTab()} keyed>
                       {(tab) => <FileTabContent tab={tab} />}
