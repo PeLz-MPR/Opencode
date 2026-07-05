@@ -1,5 +1,5 @@
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
-import { Deferred, Duration, Effect, Layer, Schema, Context, Option } from "effect"
+import { Deferred, Duration, Effect, Layer, Schema, Context, Option, Scope } from "effect"
 import { InstanceState } from "@/effect/instance-state"
 import { SessionID } from "@/session/schema"
 import { EventV2Bridge } from "@/event-v2-bridge"
@@ -144,6 +144,12 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const events = yield* EventV2Bridge.Service
+    // Layer-lifetime scope for wake-handler forks. `attach` re-provides the
+    // caller's InstanceRef into the forked effect; forking into THIS scope
+    // (not a bare Effect.runFork, which starts a fresh top-level runtime with
+    // an empty context and drops InstanceRef) ties the fiber's lifetime to
+    // the Messaging layer instead of leaking it.
+    const scope = yield* Scope.Scope
     const state = yield* InstanceState.make<State>(
       Effect.fn("Messaging.state")(function* () {
         const state: State = {
@@ -363,7 +369,8 @@ export const layer = Layer.effect(
 
       // Wake-on-message: after persisting the message, check whether the
       // recipient has a wake policy with remaining budget and is idle.
-      // The handler runs via Effect.runFork (fire-and-forget). A wake
+      // The handler is forked via attach(...).forkIn(scope) so it inherits
+      // the caller's InstanceRef (a bare fork would die without it). A wake
       // failure must never break the enqueue/send.
       yield* wakeIfIdle(input.target).pipe(Effect.catchCause(() => Effect.void))
       return undefined as unknown as void
@@ -455,7 +462,12 @@ export const layer = Layer.effect(
         // Without the predicate services, we trust the caller (the
         // wake-policy setter) and invoke the handler unconditionally.
         policy.budget -= 1
-        Effect.runFork(handler(target))
+        // attach(...) re-provides THIS fiber's InstanceRef into the forked
+        // effect before forkIn hands it to the layer scope — a bare
+        // Effect.runFork here would start a new top-level runtime with an
+        // empty context, so the forked handler's InstanceState.context read
+        // would die with "InstanceRef not provided" the instant it ran.
+        yield* attach(handler(target)).pipe(Effect.forkIn(scope))
         return
       }
       const status = statusOpt.value
@@ -479,10 +491,12 @@ export const layer = Layer.effect(
         ancestor = ancRow.value.parentID
       }
 
-      // All predicates passed — decrement budget and invoke handler
-      // via Effect.runFork (fire-and-forget, no Scope needed).
+      // All predicates passed — decrement budget and invoke handler.
+      // attach(...) carries THIS fiber's InstanceRef into the fork (see the
+      // no-predicate-services branch above for why a bare Effect.runFork
+      // would silently kill the forked handler).
       policy.budget -= 1
-      Effect.runFork(handler(target))
+      yield* attach(handler(target)).pipe(Effect.forkIn(scope))
     })
 
     return Service.of({

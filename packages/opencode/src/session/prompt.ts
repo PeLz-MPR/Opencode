@@ -1543,6 +1543,17 @@ export const layer = Layer.effect(
     const loop: (input: LoopInput) => Effect.Effect<SessionV1.WithParts> = Effect.fn("SessionPrompt.loop")(function* (
       input: LoopInput,
     ) {
+      // Wake-on-message registration. Must run HERE (inside a fiber that
+      // already has InstanceRef from the caller — an HTTP request or CLI
+      // run), not at layer-build time: Messaging.registerWakeHandler reads
+      // InstanceState.get, which dies with "InstanceRef not provided" if
+      // InstanceRef is absent, and it is always absent at layer init (it is
+      // provided only transiently per request/run). Re-registering on every
+      // loop() call is idempotent (registerWakeHandler just overwrites the
+      // stored closure) and independent of experimentalS2S — wake-on-message
+      // is a task.ts/coordinator-messaging feature, not an s2s one.
+      yield* messaging.registerWakeHandler((sessionID) => loop({ sessionID }).pipe(Effect.ignore))
+
       // Task 9, Seam 2 — register-on-run. Cover the case of an existing
       // session opened in a fresh process (e.g. the user re-opens a session
       // in a new OC instance): the session is not yet in this process's local
@@ -1732,11 +1743,6 @@ export const layer = Layer.effect(
       })
       return result
     })
-
-    // Register the wake handler so Messaging can wake an idle child when
-    // a message lands in its inbox. SessionPrompt → Messaging direction is
-    // cycle-free: SessionPrompt already depends on Messaging, not vice versa.
-    messaging.registerWakeHandler((sessionID) => loop({ sessionID }).pipe(Effect.ignore))
 
     return Service.of({
       cancel,
