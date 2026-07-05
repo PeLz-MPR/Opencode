@@ -106,6 +106,7 @@ export function fromRow(row: SessionRow): Info {
     },
     share,
     metadata: row.metadata ?? undefined,
+    result: row.result ?? undefined,
     revert,
     permission: row.permission ? [...row.permission] : undefined,
     time: {
@@ -136,7 +137,7 @@ export function toRow(info: Info) {
     summary_files: info.summary?.files,
     summary_diffs: info.summary?.diffs,
     metadata: info.metadata,
-    cost: info.cost ?? 0,
+    result: info.result,    cost: info.cost ?? 0,
     tokens_input: (info.tokens ?? EmptyTokens).input,
     tokens_output: (info.tokens ?? EmptyTokens).output,
     tokens_reasoning: (info.tokens ?? EmptyTokens).reasoning,
@@ -220,6 +221,7 @@ const Model = Schema.Struct({
 })
 
 export const Metadata = Schema.Record(Schema.String, Schema.Any)
+export const Result = Schema.Record(Schema.String, Schema.Any)
 
 export const Info = Schema.Struct({
   id: SessionID,
@@ -238,7 +240,7 @@ export const Info = Schema.Struct({
   model: optional(Model),
   version: Schema.String,
   metadata: optional(Metadata),
-  time: Time,
+  result: optional(Result),  time: Time,
   permission: optional(PermissionV1.Ruleset),
   revert: optional(Revert),
 }).annotate({ identifier: "Session" })
@@ -285,6 +287,10 @@ export const SetArchivedInput = Schema.Struct({
 export const SetMetadataInput = Schema.Struct({
   sessionID: SessionID,
   metadata: Metadata,
+})
+export const SetResultInput = Schema.Struct({
+  sessionID: SessionID,
+  result: Result,
 })
 export const SetPermissionInput = Schema.Struct({
   sessionID: SessionID,
@@ -430,6 +436,7 @@ export interface Interface {
   readonly setTitle: (input: { sessionID: SessionID; title: string }) => Effect.Effect<void>
   readonly setArchived: (input: { sessionID: SessionID; time?: number }) => Effect.Effect<void>
   readonly setMetadata: (input: typeof SetMetadataInput.Type) => Effect.Effect<void>
+  readonly setResult: (input: typeof SetResultInput.Type) => Effect.Effect<void>
   readonly setAgentModel: (input: {
     sessionID: SessionID
     agent: string
@@ -764,6 +771,10 @@ const layer: Layer.Layer<
       yield* patch(input.sessionID, { metadata: input.metadata, time: { updated: Date.now() } }).pipe(Effect.orDie)
     })
 
+    const setResult = Effect.fn("Session.setResult")(function* (input: typeof SetResultInput.Type) {
+      yield* patch(input.sessionID, { result: input.result, time: { updated: Date.now() } }).pipe(Effect.orDie)
+    })
+
     const setAgentModel = Effect.fn("Session.setAgentModel")(function* (input: {
       sessionID: SessionID
       agent: string
@@ -915,7 +926,7 @@ const layer: Layer.Layer<
       setTitle,
       setArchived,
       setMetadata,
-      setAgentModel,
+      setResult,      setAgentModel,
       setPermission,
       setRevert,
       clearRevert,
