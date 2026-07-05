@@ -11,7 +11,11 @@ const Parameters = Schema.Struct({
 
 export const TASK_RETURN_MAX_BYTES = 4096
 
-export const TaskReturnTool = Tool.define<typeof Parameters, Record<string, never>, Session.Service>(
+type Metadata = {
+  result?: Schema.Schema.Type<typeof Parameters>["result"]
+}
+
+export const TaskReturnTool = Tool.define<typeof Parameters, Metadata, Session.Service>(
   "task_return",
   Effect.gen(function* () {
     const sessions = yield* Session.Service
@@ -19,7 +23,7 @@ export const TaskReturnTool = Tool.define<typeof Parameters, Record<string, neve
     return {
       description: DESCRIPTION,
       parameters: Parameters,
-      execute: (params: Schema.Schema.Type<typeof Parameters>, ctx: Tool.Context<Record<string, never>>) =>
+      execute: (params: Schema.Schema.Type<typeof Parameters>, ctx: Tool.Context<Metadata>) =>
         Effect.suspend(() => {
           const bytes = Buffer.byteLength(JSON.stringify(params.result), "utf8")
           if (bytes > TASK_RETURN_MAX_BYTES)
@@ -35,9 +39,13 @@ export const TaskReturnTool = Tool.define<typeof Parameters, Record<string, neve
                 output: "no parent session; result not recorded (task_return is for subagent sessions)",
               }
             yield* sessions.setResult({ sessionID: ctx.sessionID, result: params.result })
-            return { title: "task_return", metadata: {}, output: "result recorded" }
+            return {
+              title: "task_return",
+              metadata: { result: params.result },
+              output: JSON.stringify(params.result, null, 2),
+            }
           })
         }).pipe(Effect.orDie),
-    } satisfies Tool.DefWithoutID<typeof Parameters, Record<string, never>>
+    } satisfies Tool.DefWithoutID<typeof Parameters, Metadata>
   }),
 )

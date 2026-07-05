@@ -73,10 +73,12 @@ describe("tool.task_return", () => {
       const tool = yield* TaskReturnTool
       const def = yield* tool.init()
 
-      const out = yield* def.execute({ result: { verdict: "APPROVE" } }, ctxFor(child.id))
+      const params = { result: { verdict: "APPROVE" } }
+      const out = yield* def.execute(params, ctxFor(child.id))
       const read = yield* sessions.get(child.id)
-      expect(read.result).toEqual({ verdict: "APPROVE" })
-      expect(out.output).toContain("recorded")
+      expect(read.result).toEqual(params.result)
+      expect(out.output).toEqual(JSON.stringify(params.result, null, 2))
+      expect(out.metadata.result).toEqual(params.result)
     }),
   )
 
