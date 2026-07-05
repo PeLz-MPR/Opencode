@@ -299,3 +299,44 @@ describe("Instruction.systemScoped", () => {
     }),
   )
 })
+
+describe("Instruction.systemScoped config-instructions", () => {
+  it.live("systemScoped('project') excludes config instructions, systemScoped('all') includes them", () =>
+    Effect.gen(function* () {
+      const projectTmp = yield* tmpWithFiles({
+        "AGENTS.md": "# Project Instructions",
+        "extra.md": "# Extra Config Instructions",
+      })
+
+      const instructions = [path.join(projectTmp, "extra.md")]
+      const customConfigLayer = TestConfig.layer({
+        get: () => Effect.succeed({ instructions }),
+      })
+
+      yield* Effect.gen(function* () {
+        const svc = yield* Instruction.Service
+        const projectOnly = yield* svc.systemScoped("project")
+        const all = yield* svc.systemScoped("all")
+
+        // "project" scope: only project AGENTS.md, not config extra.md
+        expect(projectOnly).toHaveLength(1)
+        expect(projectOnly[0]).toContain("Project Instructions")
+        expect(projectOnly[0]).not.toContain("Extra Config Instructions")
+
+        // "all" scope: includes extra.md from config instructions
+        expect(all.length).toBeGreaterThanOrEqual(2)
+        const hasExtra = all.some((s) => s.includes("Extra Config Instructions"))
+        expect(hasExtra).toBe(true)
+      }).pipe(
+        provideInstance(projectTmp),
+        Effect.provide(
+          AppNodeBuilder.build(Instruction.node, [
+            [Config.node, customConfigLayer],
+            [Global.node, Global.layerWith({ home: projectTmp, config: projectTmp })],
+            [RuntimeFlags.node, RuntimeFlags.layer({})],
+          ]),
+        ),
+      )
+    }),
+  )
+})

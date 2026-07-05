@@ -1383,8 +1383,7 @@ const itBroken = testEffect(Layer.provideMerge(brokenSessionLayer, withRipgrep()
       const { chat, assistant } = yield* seed()
       const tool = yield* TaskTool
       const def = yield* tool.init()
-      let seen: SessionPrompt.PromptInput | undefined
-      const promptOps = stubOps({ text: "done", onPrompt: (input) => (seen = input) })
+      const promptOps = stubOps({ text: "done" })
 
       const result = yield* def.execute(
         {

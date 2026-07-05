@@ -87,4 +87,9 @@ describe("resolveContextMode", () => {
     const result = resolveContextMode("sparse", agent("full") as Agent.Info, cfg("full") as ConfigV1.Info)
     expect(result).toBe("sparse")
   })
+
+  it("dispatch param full overrides agent sparse", () => {
+    const result = resolveContextMode("full", agent("sparse") as Agent.Info, cfg("full") as ConfigV1.Info)
+    expect(result).toBe("full")
+  })
 })
