@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "b1dd5863-f1ea-4f16-8aac-0134c692891c",
+  "id": "e6ecea79-5939-40bd-9e2d-606016753258",
   "prevIds": [
-    "d3f3a5db-0f01-49de-827d-cce528d30460"
+    "b1dd5863-f1ea-4f16-8aac-0134c692891c"
   ],
   "ddl": [
     {
@@ -1531,6 +1531,16 @@
       "default": null,
       "generated": null,
       "name": "time_archived",
+      "entityType": "columns",
+      "table": "session"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "context_mode",
       "entityType": "columns",
       "table": "session"
     },
