@@ -17,7 +17,7 @@ import { SessionRunState } from "@/session/run-state"
 import { SessionStatus } from "@/session/status"
 
 import { Interrupt } from "../../src/session/interrupt"
-import { TaskTool, renderOutput, Event as TaskEventDef, type TaskPromptOps } from "../../src/tool/task"
+import { TaskTool, renderOutput, Event as TaskEventDef, type TaskPromptOps, childResultBlock } from "../../src/tool/task"
 import { Truncate } from "@/tool/truncate"
 import { ToolRegistry } from "@/tool/registry"
 import { RuntimeFlags } from "@/effect/runtime-flags"
@@ -1083,6 +1083,10 @@ describe("tool.task", () => {
               Effect.all([
                 sessions.updateMessage(result.info),
                 sessions.updatePart(result.parts[0]!),
+                sessions.setResult({
+                  sessionID: input.sessionID,
+                  result: { verdict: "PASS" },
+                }),
               ], { discard: true }),
             ),
           ),
@@ -1125,6 +1129,8 @@ describe("tool.task", () => {
       expect(event.data.tokens?.cacheRead).toBe(10)
       expect(event.data.tokens?.cacheWrite).toBe(5)
       expect(event.data.cost).toBe(0.005)
+      expect(event.data.result).toEqual({ verdict: "PASS" })
+      expect(result.output).toContain(childResultBlock({ verdict: "PASS" }))
     }),
   )
 

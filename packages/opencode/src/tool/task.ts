@@ -110,6 +110,11 @@ function renderMessage(input: { sessionID: SessionID; body: string }) {
   ].join("\n")
 }
 
+export function childResultBlock(result: Record<string, unknown> | undefined): string {
+  if (!result) return ""
+  return `\n\n<task_return>\n${JSON.stringify(result, null, 2)}\n</task_return>`
+}
+
 export const TaskTool = Tool.define(
   id,
   Effect.gen(function* () {
@@ -167,6 +172,7 @@ export const TaskTool = Tool.define(
             elapsedMs,
             tokens: { input, output, reasoning, cacheRead, cacheWrite },
             cost: totalCost,
+            result: s?.result,
           }
         }),
       )
@@ -306,6 +312,7 @@ export const TaskTool = Tool.define(
         reason?: string,
       ) {
         const currentParent = yield* sessions.get(ctx.sessionID)
+        const child = yield* sessions.get(nextSession.id).pipe(Effect.option)
         yield* ops
           .prompt({
             sessionID: ctx.sessionID,
@@ -325,7 +332,7 @@ export const TaskTool = Tool.define(
                         ? `Background task aborted: ${reason ?? params.description}`
                         : `Background task failed: ${params.description}`,
                   text,
-                }),
+                }) + childResultBlock(Option.getOrUndefined(child)?.result),
               },
             ],
           })
@@ -474,6 +481,8 @@ export const TaskTool = Tool.define(
             if (outcome.kind === "promoted") return backgroundResult()
             const result = outcome.info
             if (result?.metadata?.background === true) return backgroundResult()
+            const child = yield* sessions.get(nextSession.id).pipe(Effect.option)
+            const childResult = Option.getOrUndefined(child)?.result
             if (result?.status === "error") {
               yield* events.publish(Event.Completed, yield* completedPayload(nextSession.id, ctx.sessionID, "error", startedAt))
               return yield* Effect.fail(new Error(result.error ?? "Task failed"))
@@ -489,7 +498,7 @@ export const TaskTool = Tool.define(
                 state: "aborted",
                 summary: Option.isSome(aborted) ? `Aborted: ${aborted.value.reason}` : "Aborted",
                 text: result?.output ?? "",
-              }),
+              }) + childResultBlock(childResult),
             }
           }
           const aborted = yield* interrupt.terminal(nextSession.id)
@@ -503,14 +512,15 @@ export const TaskTool = Tool.define(
                 state: "aborted",
                 summary: `Aborted: ${aborted.value.reason}`,
                 text: result?.output ?? "",
-              }),
+              }) + childResultBlock(childResult),
             }
           }
           yield* events.publish(Event.Completed, yield* completedPayload(nextSession.id, ctx.sessionID, "ok", startedAt))
           return {
             title: params.description,
             metadata,
-            output: renderOutput({ sessionID: nextSession.id, state: "completed", text: result?.output ?? "" }),
+            output: renderOutput({ sessionID: nextSession.id, state: "completed", text: result?.output ?? "" }) +
+              childResultBlock(childResult),
           }
           }),
         (_, exit) =>

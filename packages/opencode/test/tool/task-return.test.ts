@@ -1,0 +1,113 @@
+import { afterEach, describe, expect } from "bun:test"
+import { Effect, Exit } from "effect"
+import { LayerNode } from "@opencode-ai/core/effect/layer-node"
+import { Database } from "@opencode-ai/core/database/database"
+import { Session } from "@/session/session"
+import { SessionProjector } from "@opencode-ai/core/session/projector"
+import { SessionRunState } from "@/session/run-state"
+import { SessionStatus } from "@/session/status"
+import { Agent } from "../../src/agent/agent"
+import { BackgroundJob } from "@/background/job"
+import { Config } from "@/config/config"
+import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
+import { EventV2Bridge } from "@/event-v2-bridge"
+import { Interrupt } from "../../src/session/interrupt"
+import { Messaging } from "../../src/messaging"
+import { Ripgrep } from "@opencode-ai/core/ripgrep"
+import { Truncate } from "@/tool/truncate"
+import { RuntimeFlags } from "@/effect/runtime-flags"
+import { MessageID, SessionID } from "../../src/session/schema"
+import { testEffect } from "../lib/effect"
+import { disposeAllInstances } from "../fixture/fixture"
+import { TaskReturnTool } from "../../src/tool/task-return"
+import { TASK_RETURN_MAX_BYTES } from "../../src/tool/task-return"
+
+afterEach(async () => {
+  await disposeAllInstances()
+})
+
+const layer = (flags: Partial<RuntimeFlags.Info> = {}) =>
+  LayerNode.compile(
+    LayerNode.group([
+      Agent.node,
+      BackgroundJob.node,
+      EventV2Bridge.node,
+      Config.node,
+      CrossSpawnSpawner.node,
+      Session.node,
+      SessionProjector.node,
+      SessionRunState.node,
+      SessionStatus.node,
+      Truncate.node,
+      Interrupt.node,
+      Database.node,
+      Messaging.node,
+      RuntimeFlags.node,
+      Ripgrep.node,
+    ]),
+    [[RuntimeFlags.node, RuntimeFlags.layer(flags)]],
+  )
+
+const withRipgrep = (flags: Partial<RuntimeFlags.Info> = {}) => layer(flags)
+const it = testEffect(withRipgrep())
+
+function ctxFor(sessionID: SessionID) {
+  return {
+    sessionID,
+    messageID: MessageID.ascending(),
+    agent: "build",
+    abort: new AbortController().signal,
+    messages: [],
+    metadata: () => Effect.void,
+    ask: () => Effect.void,
+  }
+}
+
+describe("tool.task_return", () => {
+  it.instance("stores result on own session row", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const parent = yield* sessions.create({})
+      const child = yield* sessions.create({ parentID: parent.id })
+      const tool = yield* TaskReturnTool
+      const def = yield* tool.init()
+
+      const out = yield* def.execute({ result: { verdict: "APPROVE" } }, ctxFor(child.id))
+      const read = yield* sessions.get(child.id)
+      expect(read.result).toEqual({ verdict: "APPROVE" })
+      expect(out.output).toContain("recorded")
+    }),
+  )
+
+  it.instance("on a root session is a warning no-op", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const root = yield* sessions.create({})
+      const tool = yield* TaskReturnTool
+      const def = yield* tool.init()
+
+      const out = yield* def.execute({ result: { nope: true } }, ctxFor(root.id))
+      const read = yield* sessions.get(root.id)
+      expect(read.result).toBeUndefined()
+      expect(out.output).toContain("no parent")
+    }),
+  )
+
+  it.instance("rejects oversized payloads", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const parent = yield* sessions.create({})
+      const child = yield* sessions.create({ parentID: parent.id })
+      const tool = yield* TaskReturnTool
+      const def = yield* tool.init()
+
+      const bigValue = "x".repeat(5000)
+      const result = { data: bigValue }
+
+      const exit = yield* def.execute({ result }, ctxFor(child.id)).pipe(Effect.exit)
+      expect(Exit.isFailure(exit)).toBe(true)
+      const read = yield* sessions.get(child.id)
+      expect(read.result).toBeUndefined()
+    }),
+  )
+})
