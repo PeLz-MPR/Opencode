@@ -262,3 +262,40 @@ describe("Instruction.systemPaths global config", () => {
     }),
   )
 })
+
+describe("Instruction.systemScoped", () => {
+  it.live("systemScoped('project') excludes global config-dir instruction files", () =>
+    Effect.gen(function* () {
+      const globalTmp = yield* tmpWithFiles({ "AGENTS.md": "# Global Instructions" })
+      const projectTmp = yield* tmpWithFiles({ "AGENTS.md": "# Project Instructions" })
+
+      yield* Effect.gen(function* () {
+        const svc = yield* Instruction.Service
+        const projectOnly = yield* svc.systemScoped("project")
+        const all = yield* svc.systemScoped("all")
+
+        // "project" scope: only project AGENTS.md, not global
+        expect(projectOnly).toHaveLength(1)
+        expect(projectOnly[0]).toContain("Project Instructions")
+        expect(projectOnly[0]).not.toContain("Global Instructions")
+
+        // "all" scope: both
+        expect(all).toHaveLength(2)
+      }).pipe(provideInstance(projectTmp), provideInstruction({ home: globalTmp, config: globalTmp }))
+    }),
+  )
+
+  it.live("systemScoped('all') equals system() byte-compat", () =>
+    Effect.gen(function* () {
+      const globalTmp = yield* tmpWithFiles({ "AGENTS.md": "# Global Instructions" })
+      const projectTmp = yield* tmpWithFiles({ "AGENTS.md": "# Project Instructions" })
+
+      yield* Effect.gen(function* () {
+        const svc = yield* Instruction.Service
+        const full = yield* svc.system()
+        const scoped = yield* svc.systemScoped("all")
+        expect(scoped).toEqual(full)
+      }).pipe(provideInstance(projectTmp), provideInstruction({ home: globalTmp, config: globalTmp }))
+    }),
+  )
+})

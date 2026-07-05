@@ -68,6 +68,10 @@ const BaseParameterFields = {
   completion: Schema.optional(Schema.Literals(["full", "terse"])).annotate({
     description: "Completion display mode for this dispatch (default: full — the full child output is shown inline)",
   }),
+  context: Schema.optional(Schema.Literals(["full", "sparse"])).annotate({
+    description:
+      "Context mode for the subagent: 'full' sends all instruction files and skills; 'sparse' sends only the project AGENTS.md chain, dropping global instructions, skills, and MCP docs (default: full)",
+  }),
 }
 
 const BaseParameters = Schema.Struct(BaseParameterFields)
@@ -222,6 +226,7 @@ export const TaskTool = Tool.define(
       const cfg = yield* config.get()
       const callingAgent = yield* agent.get(ctx.agent)
       const completionMode = resolveCompletionMode(params.completion, callingAgent!, cfg)
+      const contextMode = resolveContextMode(params.context, callingAgent!, cfg)
       const runInBackground = params.background === true
       if (runInBackground && !flags.experimentalBackgroundSubagents) {
         return yield* Effect.fail(
@@ -296,6 +301,7 @@ export const TaskTool = Tool.define(
                 ),
             ),
           ],
+          ...(contextMode === "sparse" ? { contextMode } : {}),
         }))
 
       if (params.task_id) yield* messaging.registerSlug(params.task_id, nextSession.id)

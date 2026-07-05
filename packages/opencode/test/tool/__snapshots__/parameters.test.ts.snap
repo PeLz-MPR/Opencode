@@ -1,5 +1,66 @@
 // Bun Snapshot v1, https://bun.sh/docs/test/snapshots
 
+exports[`tool parameters JSON Schema (wire shape) task 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "background": {
+      "description": "Run the agent in the background. You will be notified when it completes. DO NOT sleep, poll, or proactively check on its progress",
+      "type": "boolean",
+    },
+    "command": {
+      "description": "The command that triggered this task",
+      "type": "string",
+    },
+    "completion": {
+      "description": "Completion display mode for this dispatch (default: full — the full child output is shown inline)",
+      "enum": [
+        "full",
+        "terse",
+      ],
+      "type": "string",
+    },
+    "context": {
+      "description": "Context mode for the subagent: 'full' sends all instruction files and skills; 'sparse' sends only the project AGENTS.md chain, dropping global instructions, skills, and MCP docs (default: full)",
+      "enum": [
+        "full",
+        "sparse",
+      ],
+      "type": "string",
+    },
+    "description": {
+      "description": "A short (3-5 words) description of the task",
+      "type": "string",
+    },
+    "message_allow": {
+      "description": "Optional slugs (other task_ids you spawn) this subagent may message. Empty/omitted → parent only.",
+      "items": {
+        "type": "string",
+      },
+      "type": "array",
+    },
+    "prompt": {
+      "description": "The task for the agent to perform",
+      "type": "string",
+    },
+    "subagent_type": {
+      "description": "The type of specialized agent to use for this task",
+      "type": "string",
+    },
+    "task_id": {
+      "description": "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)",
+      "type": "string",
+    },
+  },
+  "required": [
+    "description",
+    "prompt",
+    "subagent_type",
+  ],
+  "type": "object",
+}
+`;
+
 exports[`tool parameters JSON Schema (wire shape) apply_patch 1`] = `
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -292,59 +353,6 @@ exports[`tool parameters JSON Schema (wire shape) skill 1`] = `
   },
   "required": [
     "name",
-  ],
-  "type": "object",
-}
-`;
-
-exports[`tool parameters JSON Schema (wire shape) task 1`] = `
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "properties": {
-    "background": {
-      "description": "Run the agent in the background. You will be notified when it completes. DO NOT sleep, poll, or proactively check on its progress",
-      "type": "boolean",
-    },
-    "command": {
-      "description": "The command that triggered this task",
-      "type": "string",
-    },
-    "completion": {
-      "description": "Completion display mode for this dispatch (default: full — the full child output is shown inline)",
-      "enum": [
-        "full",
-        "terse",
-      ],
-      "type": "string",
-    },
-    "description": {
-      "description": "A short (3-5 words) description of the task",
-      "type": "string",
-    },
-    "message_allow": {
-      "description": "Optional slugs (other task_ids you spawn) this subagent may message. Empty/omitted → parent only.",
-      "items": {
-        "type": "string",
-      },
-      "type": "array",
-    },
-    "prompt": {
-      "description": "The task for the agent to perform",
-      "type": "string",
-    },
-    "subagent_type": {
-      "description": "The type of specialized agent to use for this task",
-      "type": "string",
-    },
-    "task_id": {
-      "description": "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)",
-      "type": "string",
-    },
-  },
-  "required": [
-    "description",
-    "prompt",
-    "subagent_type",
   ],
   "type": "object",
 }

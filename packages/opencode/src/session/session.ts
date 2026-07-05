@@ -107,6 +107,7 @@ export function fromRow(row: SessionRow): Info {
     share,
     metadata: row.metadata ?? undefined,
     result: row.result ?? undefined,
+    contextMode: row.context_mode ?? undefined,
     revert,
     permission: row.permission ? [...row.permission] : undefined,
     time: {
@@ -138,6 +139,7 @@ export function toRow(info: Info) {
     summary_diffs: info.summary?.diffs,
     metadata: info.metadata,
     result: info.result,
+    context_mode: info.contextMode,
     cost: info.cost ?? 0,
     tokens_input: (info.tokens ?? EmptyTokens).input,
     tokens_output: (info.tokens ?? EmptyTokens).output,
@@ -242,6 +244,7 @@ export const Info = Schema.Struct({
   version: Schema.String,
   metadata: optional(Metadata),
   result: optional(Result),
+  contextMode: optional(Schema.Literals(["full", "sparse"])),
   time: Time,
   permission: optional(PermissionV1.Ruleset),
   revert: optional(Revert),
@@ -270,6 +273,7 @@ export const CreateInput = Schema.optional(
     metadata: Schema.optional(Metadata),
     permission: Schema.optional(PermissionV1.Ruleset),
     workspaceID: Schema.optional(WorkspaceV2.ID),
+    contextMode: Schema.optional(Schema.Literals(["full", "sparse"])),
   }),
 )
 export type CreateInput = Types.DeepMutable<Schema.Schema.Type<typeof CreateInput>>
@@ -518,6 +522,7 @@ const layer: Layer.Layer<
       path?: string
       metadata?: typeof Metadata.Type
       permission?: PermissionV1.Ruleset
+      contextMode?: "full" | "sparse"
     }) {
       const ctx = yield* InstanceState.context
       const result: Info = {
@@ -534,6 +539,7 @@ const layer: Layer.Layer<
         model: input.model,
         metadata: input.metadata,
         permission: input.permission ? [...input.permission] : undefined,
+        contextMode: input.contextMode,
         cost: 0,
         tokens: EmptyTokens,
         time: {
@@ -683,6 +689,7 @@ const layer: Layer.Layer<
       metadata?: typeof Metadata.Type
       permission?: PermissionV1.Ruleset
       workspaceID?: WorkspaceV2.ID
+      contextMode?: "full" | "sparse"
     }) {
       const ctx = yield* InstanceState.context
       const workspace = yield* InstanceState.workspaceID
@@ -695,6 +702,7 @@ const layer: Layer.Layer<
         model: input?.model,
         metadata: input?.metadata,
         permission: input?.permission,
+        contextMode: input?.contextMode,
         workspaceID: input?.workspaceID ?? workspace,
       })
     })

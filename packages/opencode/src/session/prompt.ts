@@ -1446,18 +1446,23 @@ export const layer = Layer.effect(
 
             yield* plugin.trigger("experimental.chat.messages.transform", {}, { messages: msgs })
 
-            const [skills, env, instructions, mcpInstructions, modelMsgs] = yield* Effect.all([
+            const sparse = session.contextMode === "sparse"
+            const [skills, env, mcpInstructions, modelMsgs] = yield* Effect.all([
               sys.skills(agent),
               sys.environment(model),
-              instruction.system().pipe(Effect.orDie),
               sys.mcp(agent, session.permission),
               MessageV2.toModelMessagesEffect(msgs, model),
             ])
+
+            const instructions = yield* (sparse
+              ? instruction.systemScoped("project").pipe(Effect.orDie)
+              : instruction.system().pipe(Effect.orDie))
+
             const system = [
               ...env,
               ...instructions,
-              ...(mcpInstructions ? [mcpInstructions] : []),
-              ...(skills ? [skills] : []),
+              ...(!sparse && mcpInstructions ? [mcpInstructions] : []),
+              ...(!sparse && skills ? [skills] : []),
             ]
             const format = lastUser.format ?? { type: "text" as const }
             if (format.type === "json_schema") system.push(STRUCTURED_OUTPUT_SYSTEM_PROMPT)
