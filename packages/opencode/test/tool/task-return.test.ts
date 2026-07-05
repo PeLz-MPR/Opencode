@@ -1,5 +1,5 @@
 import { afterEach, describe, expect } from "bun:test"
-import { Effect, Exit } from "effect"
+import { Cause, Effect, Exit } from "effect"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { Database } from "@opencode-ai/core/database/database"
 import { Session } from "@/session/session"
@@ -16,6 +16,7 @@ import { Messaging } from "../../src/messaging"
 import { Ripgrep } from "@opencode-ai/core/ripgrep"
 import { Truncate } from "@/tool/truncate"
 import { RuntimeFlags } from "@/effect/runtime-flags"
+import { EffectBridge } from "@/effect/bridge"
 import { MessageID, SessionID } from "../../src/session/schema"
 import { testEffect } from "../lib/effect"
 import { disposeAllInstances } from "../fixture/fixture"
@@ -106,6 +107,40 @@ describe("tool.task_return", () => {
 
       const exit = yield* def.execute({ result }, ctxFor(child.id)).pipe(Effect.exit)
       expect(Exit.isFailure(exit)).toBe(true)
+      const read = yield* sessions.get(child.id)
+      expect(read.result).toBeUndefined()
+    }),
+  )
+
+  it.instance("oversize result error is surfaceable through the tool bridge", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const parent = yield* sessions.create({})
+      const child = yield* sessions.create({ parentID: parent.id })
+      const tool = yield* TaskReturnTool
+      const def = yield* tool.init()
+      const bridge = yield* EffectBridge.make()
+
+      const bigValue = "x".repeat(5000)
+
+      // Mirror the tools.ts path: run.promise(Effect.gen(...)).
+      // The Effect.die inside task_return surfaces as a Promise rejection,
+      // which native-runtime.ts catches as ToolFailure and ToolRuntime.dispatch
+      // emits as tool-error + error tool-result events to the model.
+      const exit = yield* Effect.tryPromise({
+        try: () => bridge.promise(def.execute({ result: { data: bigValue } }, ctxFor(child.id))),
+        catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+      }).pipe(Effect.exit)
+
+      expect(Exit.isFailure(exit)).toBe(true)
+      if (Exit.isFailure(exit)) {
+        const errors = Cause.prettyErrors(exit.cause)
+        expect(errors.length).toBeGreaterThan(0)
+        expect(errors[0]!.message).toMatch(/result is \d+ bytes; cap is 4096/)
+      }
+
+      // Drain is alive: the guard died before setResult, row is untouched.
+      // A subsequent session read succeeds — proving the fiber did not crash.
       const read = yield* sessions.get(child.id)
       expect(read.result).toBeUndefined()
     }),
