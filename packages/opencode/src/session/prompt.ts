@@ -1733,6 +1733,11 @@ export const layer = Layer.effect(
       return result
     })
 
+    // Register the wake handler so Messaging can wake an idle child when
+    // a message lands in its inbox. SessionPrompt → Messaging direction is
+    // cycle-free: SessionPrompt already depends on Messaging, not vice versa.
+    messaging.registerWakeHandler((sessionID) => loop({ sessionID }).pipe(Effect.ignore))
+
     return Service.of({
       cancel,
       prompt,

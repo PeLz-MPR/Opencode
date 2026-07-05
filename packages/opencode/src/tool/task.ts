@@ -72,6 +72,10 @@ const BaseParameterFields = {
     description:
       "Context mode for the subagent: 'full' sends all instruction files and skills; 'sparse' sends only the project AGENTS.md chain, dropping global instructions, skills, and MCP docs (default: full)",
   }),
+  wake_on_message: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "When true, if the dispatched child agent becomes idle and a sibling or coordinator message lands in its inbox, the child will be woken to process it instead of the message sitting undelivered",
+  }),
 }
 
 const BaseParameters = Schema.Struct(BaseParameterFields)
@@ -153,6 +157,8 @@ function terseText(
   parts.push(`full result: task session ${childID}${slug ? ` (task_id: ${slug})` : ""}`)
   return parts.join("\n\n")
 }
+
+export const WAKE_BUDGET_DEFAULT = 5
 
 export const TaskTool = Tool.define(
   id,
@@ -306,6 +312,8 @@ export const TaskTool = Tool.define(
 
       if (params.task_id) yield* messaging.registerSlug(params.task_id, nextSession.id)
       yield* messaging.setAllow(nextSession.id, [...(params.message_allow ?? [])])
+      if (params.wake_on_message === true)
+        yield* messaging.setWakePolicy({ sessionID: nextSession.id, budget: WAKE_BUDGET_DEFAULT })
 
       const msg = yield* MessageV2.get({ sessionID: ctx.sessionID, messageID: ctx.messageID }).pipe(
         Effect.provideService(Database.Service, database),
