@@ -10,6 +10,7 @@ import type { ReferenceHooks } from "./reference.js"
 import type { SkillHooks } from "./skill.js"
 import type { ToolDomain } from "./tool.js"
 import type { SessionHooks } from "./runtime.js"
+import type { VcsDomain } from "./vcs.js"
 
 export interface PluginContext {
   readonly options: PluginOptions
@@ -24,4 +25,5 @@ export interface PluginContext {
   readonly skill: SkillHooks
   readonly tool: ToolDomain
   readonly session: SessionHooks
+  readonly vcs: VcsDomain
 }

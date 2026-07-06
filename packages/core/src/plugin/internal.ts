@@ -46,6 +46,7 @@ import { Tools } from "../tool/tools"
 import { WebFetchTool } from "../tool/webfetch"
 import { WebSearchTool } from "../tool/websearch"
 import { WriteTool } from "../tool/write"
+import { VcsBackends } from "../vcs/backends"
 import { AgentPlugin } from "./agent"
 import { CommandPlugin } from "./command"
 import { ModelsDevPlugin } from "./models-dev"
@@ -83,6 +84,7 @@ const services = Effect.fn("PluginInternal.services")(function* () {
   const skill = yield* SkillV2.Service
   const tools = yield* Tools.Service
   const websearch = yield* WebSearchTool.ConfigService
+  const vcs = yield* VcsBackends.Service
   return Context.mergeAll(
     Context.make(AgentV2.Service, agent),
     Context.make(Catalog.Service, catalog),
@@ -112,6 +114,7 @@ const services = Effect.fn("PluginInternal.services")(function* () {
     Context.make(SkillV2.Service, skill),
     Context.make(Tools.Service, tools),
     Context.make(WebSearchTool.ConfigService, websearch),
+    Context.make(VcsBackends.Service, vcs),
   )
 })
 

@@ -54,6 +54,7 @@ import { ToolRegistry } from "./tool/registry"
 import { WebSearchTool } from "./tool/websearch"
 import { ToolOutputStore } from "./tool-output-store"
 import { Vcs } from "./vcs"
+import { VcsBackends } from "./vcs/backends"
 
 export { LocationServiceMap } from "./location-service-map"
 
@@ -90,6 +91,7 @@ const pluginSupervisorNode = makeLocationNode({
     Shell.node,
     SkillV2.node,
     ToolRegistry.toolsNode,
+    VcsBackends.node,
     WebSearchTool.configNode,
   ],
 })
@@ -137,6 +139,7 @@ const locationServiceNodes = [
   SessionTitle.node,
   Snapshot.node,
   SessionRunnerLLM.node,
+  VcsBackends.node,
   Vcs.node,
   // Start repository watches only after boot-critical filesystem and Git work.
   LocationWatcher.node,

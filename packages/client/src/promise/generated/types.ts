@@ -2461,7 +2461,7 @@ export type CredentialRemoveOutput = void
 export type ProjectListOutput = ReadonlyArray<{
   readonly id: string
   readonly worktree: string
-  readonly vcs?: "git" | "hg"
+  readonly vcs?: string
   readonly name?: string
   readonly icon?: { readonly url?: string; readonly override?: string; readonly color?: string }
   readonly commands?: { readonly start?: string }

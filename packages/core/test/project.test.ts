@@ -1,10 +1,11 @@
-import { describe, expect } from "bun:test"
+import { afterAll, describe, expect } from "bun:test"
 import { $ } from "bun"
 import fs from "fs/promises"
 import path from "path"
 import { Effect, Layer, Schema } from "effect"
 import { AppNodeBuilder } from "@opencode-ai/core/effect/app-node-builder"
 import { Database } from "@opencode-ai/core/database/database"
+import { Global } from "@opencode-ai/core/global"
 import { ProjectV2 } from "@opencode-ai/core/project"
 import { ProjectTable } from "@opencode-ai/core/project/sql"
 import { AbsolutePath } from "@opencode-ai/core/schema"
@@ -67,6 +68,12 @@ describe("ProjectV2.list", () => {
     }),
   )
 })
+
+const globalConfig = await tmpdir()
+afterAll(() => globalConfig[Symbol.asyncDispose]())
+const itMarker = testEffect(
+  AppNodeBuilder.build(ProjectV2.node, [[Global.node, Global.layerWith({ config: globalConfig.path })]]),
+)
 
 function remoteID(remote: string) {
   return ProjectV2.ID.make(Hash.fast(`git-remote:${remote}`))
@@ -271,6 +278,7 @@ describe("ProjectV2.resolve", () => {
       const result = yield* project.resolve(abs(path.join(tmp.path, "a", "b")))
 
       expect(result.vcs?.type).toBe("hg")
+      expect(result.vcsBackend?.type).toBe("hg")
       expect(result.directory).toBe(abs(tmp.path))
       expect(result.id).not.toBe(ProjectV2.ID.make("global"))
       expect(result.previous).toBeUndefined()
@@ -290,6 +298,83 @@ describe("ProjectV2.resolve", () => {
       const result = yield* project.resolve(abs(tmp.path))
 
       expect(result.vcs?.type).toBe("git")
+      expect(result.vcsBackend?.type).toBe("git")
+    }),
+  )
+
+  itMarker.live("uses a plugin backend without replacing colocated git repository identity", () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireRelease(
+        Effect.promise(() => tmpdir()),
+        (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+      )
+      yield* Effect.promise(async () => {
+        await Bun.write(
+          path.join(globalConfig.path, "opencode.json"),
+          JSON.stringify({ vcs: { jj: { marker: ".jj" } } }),
+        )
+        await initRepo(tmp.path, { commit: true })
+        await fs.mkdir(path.join(tmp.path, ".jj"))
+      })
+      const project = yield* ProjectV2.Service
+
+      const result = yield* project.resolve(abs(tmp.path))
+
+      expect(result.vcs?.type).toBe("git")
+      expect(result.vcsBackend?.type).toBe("jj")
+      expect(result.directory).toBe(yield* real(tmp.path))
+    }),
+  )
+
+  itMarker.live("prefers a nested plugin repository over an ancestor git repository", () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireRelease(
+        Effect.promise(() => tmpdir()),
+        (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+      )
+      const nested = path.join(tmp.path, "nested")
+      yield* Effect.promise(async () => {
+        await Bun.write(
+          path.join(globalConfig.path, "opencode.json"),
+          JSON.stringify({ vcs: { jj: { marker: ".jj" } } }),
+        )
+        await initRepo(tmp.path, { commit: true })
+        await fs.mkdir(path.join(nested, ".jj"), { recursive: true })
+        await fs.mkdir(path.join(nested, "src"))
+      })
+      const project = yield* ProjectV2.Service
+
+      const result = yield* project.resolve(abs(path.join(nested, "src")))
+
+      expect(result.vcs?.type).toBe("jj")
+      expect(result.vcsBackend?.type).toBe("jj")
+      expect(result.directory).toBe(abs(nested))
+    }),
+  )
+
+  itMarker.live("detects plugin backends from global config markers", () =>
+    Effect.gen(function* () {
+      const tmp = yield* Effect.acquireRelease(
+        Effect.promise(() => tmpdir()),
+        (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+      )
+      yield* Effect.promise(async () => {
+        await Bun.write(
+          path.join(globalConfig.path, "opencode.json"),
+          JSON.stringify({ vcs: { jj: { marker: ".jj" } } }),
+        )
+        await fs.mkdir(path.join(tmp.path, ".jj"))
+        await fs.mkdir(path.join(tmp.path, "a", "b"), { recursive: true })
+      })
+      const project = yield* ProjectV2.Service
+
+      const result = yield* project.resolve(abs(path.join(tmp.path, "a", "b")))
+
+      expect(result.vcs?.type).toBe("jj")
+      expect(result.vcsBackend?.type).toBe("jj")
+      expect(result.vcs?.store).toBe(abs(path.join(tmp.path, ".jj")))
+      expect(result.directory).toBe(abs(tmp.path))
+      expect(result.id).toBe(ProjectV2.ID.make(Hash.fast(`vcs-store:${path.join(tmp.path, ".jj")}`)))
     }),
   )
 
