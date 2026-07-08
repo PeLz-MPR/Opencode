@@ -40,7 +40,7 @@ function SessionTabSlot(props: {
   let ref!: HTMLDivElement
   const sdk = createMemo(() => props.serverCtx()?.sdk ?? null)
   const cachedSession = createMemo(() => props.serverCtx()?.sync.session.peek(props.tab.sessionId))
-  const persisted = createMemo(() => tabs.info[props.id])
+  const persisted = createMemo(() => tabs.info()[props.id])
   const [loadedSession] = createResource(
     () => {
       const ctx = props.serverCtx()

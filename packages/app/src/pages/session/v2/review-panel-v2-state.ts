@@ -22,11 +22,11 @@ export function createReviewPanelV2State() {
   const [filter, setFilter] = createSignal("")
 
   return {
-    sidebarOpened: () => store.sidebarOpened,
-    sidebarWidth: () => store.sidebarWidth,
+    sidebarOpened: () => store().sidebarOpened,
+    sidebarWidth: () => store().sidebarWidth,
     filter,
     setFilter,
-    expandMode: () => store.expandMode,
+    expandMode: () => store().expandMode,
     setExpandMode: (mode: SessionReviewExpandMode) => setStore("expandMode", mode),
     resizeSidebar: (width: number) =>
       setStore(
