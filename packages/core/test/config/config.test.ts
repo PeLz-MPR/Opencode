@@ -680,8 +680,16 @@ describe("Config", () => {
                     options: { apiKey: "secret" },
                     models: {
                       model: {
+                        attachment: true,
                         options: { reasoningEffort: "high" },
                         variants: { fast: { temperature: 0.2 } },
+                      },
+                      text: {
+                        attachment: false,
+                      },
+                      audio: {
+                        attachment: true,
+                        modalities: { input: ["audio"], output: ["audio"] },
                       },
                     },
                   },
@@ -758,8 +766,15 @@ describe("Config", () => {
               settings: { apiKey: "secret" },
               models: {
                 model: {
+                  capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
                   settings: { reasoningEffort: "high" },
                   variants: [{ id: "fast", settings: { temperature: 0.2 } }],
+                },
+                text: {
+                  capabilities: { tools: true, input: ["text"], output: ["text"] },
+                },
+                audio: {
+                  capabilities: { tools: true, input: ["audio"], output: ["audio"] },
                 },
               },
             })
