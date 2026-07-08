@@ -499,6 +499,7 @@ export const dict = {
   "language.uk": "Українська",
   "language.th": "ไทย",
   "language.tr": "Türkçe",
+  "language.vi": "Tiếng Việt",
 
   "toast.language.title": "Language",
   "toast.language.description": "Switched to {{language}}",
