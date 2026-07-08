@@ -1426,6 +1426,69 @@ test("models.dev normalization fills required response fields", () => {
   expect(model.release_date).toBe("")
 })
 
+test("models.dev normalization preserves reasoning options for variant generation", () => {
+  const provider = {
+    id: "custom",
+    name: "Custom",
+    env: [],
+    npm: "@ai-sdk/openai-compatible",
+    models: {
+      reasoner: {
+        id: "reasoner",
+        name: "Reasoner",
+        reasoning: true,
+        reasoning_options: [{ type: "effort", values: ["high", "xhigh"] }],
+        cost: { input: 1, output: 2 },
+        limit: { context: 128_000, output: 32_000 },
+      },
+    },
+  } as unknown as ModelsDev.Provider
+
+  const model = Provider.fromModelsDevProvider(provider).models.reasoner
+  expect(model.reasoning_options).toEqual([{ type: "effort", values: ["high", "xhigh"] }])
+  expect(Object.keys(model.variants!)).toEqual(["high", "xhigh"])
+  expect(model.variants!.xhigh).toEqual({ reasoningEffort: "xhigh" })
+})
+
+test("models.dev normalization ignores unknown reasoning options and passes new effort strings", () => {
+  const provider = {
+    id: "custom",
+    name: "Custom",
+    env: [],
+    npm: "@ai-sdk/openai-compatible",
+    models: {
+      reasoner: {
+        id: "reasoner",
+        name: "Reasoner",
+        reasoning: true,
+        reasoning_options: [
+          { type: "future_control", values: ["turbo"] },
+          { type: "effort", values: ["turbo", null] },
+          { type: "budget_tokens", max: 16_000 },
+        ],
+        cost: { input: 1, output: 2 },
+        limit: { context: 128_000, output: 32_000 },
+      },
+      future: {
+        id: "future",
+        name: "Future",
+        reasoning: true,
+        reasoning_options: [{ type: "future_control", values: ["turbo"] }],
+        cost: { input: 1, output: 2 },
+        limit: { context: 128_000, output: 32_000 },
+      },
+    },
+  } as unknown as ModelsDev.Provider
+
+  const models = Provider.fromModelsDevProvider(provider).models
+  expect(models.reasoner.reasoning_options).toEqual([
+    { type: "effort", values: ["turbo", null] },
+    { type: "budget_tokens", max: 16_000 },
+  ])
+  expect(models.reasoner.variants).toEqual({ turbo: { reasoningEffort: "turbo" } })
+  expect(models.future.reasoning_options).toBeUndefined()
+})
+
 it.instance("model variants are generated for reasoning models", () =>
   Effect.gen(function* () {
     yield* set("ANTHROPIC_API_KEY", "test-api-key")
@@ -1524,7 +1587,13 @@ it.instance(
         anthropic: {
           models: {
             "claude-sonnet-4-20250514": {
-              variants: { high: { disabled: true }, max: { disabled: true } },
+              variants: {
+                low: { disabled: true },
+                medium: { disabled: true },
+                high: { disabled: true },
+                xhigh: { disabled: true },
+                max: { disabled: true },
+              },
             },
           },
         },
@@ -1571,6 +1640,39 @@ it.instance(
   {
     config: {
       provider: { openai: { models: { "gpt-5": { variants: { high: { disabled: true } } } } } },
+    },
+  },
+)
+
+it.instance(
+  "custom config reasoning model without variants uses fallback variants",
+  Effect.gen(function* () {
+    const providers = yield* list
+    const model = providers[ProviderV2.ID.make("custom-reasoning-fallback")].models["reasoning-model"]
+    expect(model.reasoning_options).toBeUndefined()
+    expect(model.variants).toEqual({
+      low: { reasoningEffort: "low" },
+      medium: { reasoningEffort: "medium" },
+      high: { reasoningEffort: "high" },
+    })
+  }),
+  {
+    config: {
+      provider: {
+        "custom-reasoning-fallback": {
+          name: "Custom Reasoning Fallback",
+          npm: "@ai-sdk/openai-compatible",
+          env: [],
+          models: {
+            "reasoning-model": {
+              name: "Reasoning Model",
+              reasoning: true,
+              limit: { context: 128000, output: 16000 },
+            },
+          },
+          options: { apiKey: "test-key" },
+        },
+      },
     },
   },
 )

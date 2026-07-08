@@ -58,4 +58,24 @@ describe("provider model status schemas", () => {
       }).status,
     ).toBe("active")
   })
+
+  test("accepts future models.dev reasoning options without rejecting known structure", () => {
+    expect(() =>
+      Schema.decodeUnknownSync(ModelsDev.Model)({
+        id: "test-model",
+        name: "Test Model",
+        release_date: "2026-01-01",
+        attachment: false,
+        reasoning: true,
+        reasoning_options: [
+          { type: "effort", values: ["turbo"] },
+          { type: "toggle", modes: ["auto", "off"] },
+          { type: "new_control", values: ["turbo"] },
+        ],
+        temperature: true,
+        tool_call: true,
+        limit: { context: 128000, output: 8192 },
+      }),
+    ).not.toThrow()
+  })
 })

@@ -1026,6 +1026,7 @@ export const Model = Schema.Struct({
   name: Schema.String,
   family: optional(Schema.String),
   capabilities: ProviderCapabilities,
+  reasoning_options: optional(Schema.Array(ModelsDev.KnownReasoningOption)),
   cost: ProviderCost,
   limit: ProviderLimit,
   status: ModelStatus,
@@ -1189,6 +1190,39 @@ function cost(c: ModelsDev.Model["cost"]): Model["cost"] {
   return result
 }
 
+type ReasoningOption = NonNullable<Model["reasoning_options"]>[number]
+
+function reasoningOptions(model: ModelsDev.Model): Model["reasoning_options"] {
+  if (!Array.isArray(model.reasoning_options)) return undefined
+  const normalized = model.reasoning_options.flatMap((option) => {
+    const normalized = normalizeReasoningOption(option)
+    return normalized ? [normalized] : []
+  })
+  return normalized.length > 0 || model.reasoning_options.length === 0 ? normalized : undefined
+}
+
+function normalizeReasoningOption(option: unknown): ReasoningOption | undefined {
+  if (!isRecord(option) || typeof option.type !== "string") return undefined
+  if (option.type === "effort") {
+    if (!Array.isArray(option.values)) return undefined
+    return {
+      type: "effort",
+      values: option.values.filter((value): value is string | null => value === null || typeof value === "string"),
+    }
+  }
+  if (option.type === "toggle") return { type: "toggle" }
+  if (option.type === "budget_tokens") {
+    const min = typeof option.min === "number" && Number.isFinite(option.min) ? option.min : undefined
+    const max = typeof option.max === "number" && Number.isFinite(option.max) ? option.max : undefined
+    return {
+      type: "budget_tokens",
+      ...(min === undefined ? {} : { min }),
+      ...(max === undefined ? {} : { max }),
+    }
+  }
+  return undefined
+}
+
 function fromModelsDevModel(provider: ModelsDev.Provider, model: ModelsDev.Model): Model {
   const base: Model = {
     id: ModelV2.ID.make(model.id),
@@ -1230,6 +1264,7 @@ function fromModelsDevModel(provider: ModelsDev.Provider, model: ModelsDev.Model
       },
       interleaved: model.interleaved ?? false,
     },
+    reasoning_options: reasoningOptions(model),
     release_date: model.release_date ?? "",
     variants: {},
   }
@@ -1408,6 +1443,7 @@ const layer = Layer.effect(
           }
 
           for (const [modelID, model] of Object.entries(provider.models ?? {})) {
+            const catalogModel = existing?.models[model.id ?? modelID]
             const existingModel = parsed.models[model.id ?? modelID]
             const apiID = model.id ?? existingModel?.api.id ?? modelID
             const apiNpm =
@@ -1460,6 +1496,10 @@ const layer = Layer.effect(
                     ? { field: "reasoning_content" }
                     : false),
               },
+              // Config models don't define reasoning_options. Inherit them only
+              // when the config model is explicitly based on a catalog model;
+              // pure custom models keep undefined so legacy heuristics still run.
+              reasoning_options: catalogModel?.reasoning_options,
               cost: {
                 input: model?.cost?.input ?? existingModel?.cost?.input ?? 0,
                 output: model?.cost?.output ?? existingModel?.cost?.output ?? 0,
