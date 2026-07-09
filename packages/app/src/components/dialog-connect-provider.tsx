@@ -623,6 +623,59 @@ function ProviderConnection(props: {
     )
   }
 
+  function LiteLLMAuthView() {
+    async function handleSubmit(e: SubmitEvent) {
+      e.preventDefault()
+
+      const data = new FormData(e.currentTarget as HTMLFormElement)
+      const url = (data.get("baseURL") as string)?.trim() || "http://localhost:4000"
+      const key = (data.get("apiKey") as string)?.trim()
+
+      await serverSDK().client.global.config.update({
+        config: {
+          provider: {
+            litellm: {
+              options: { baseURL: url },
+            },
+          },
+        },
+      })
+      if (key) {
+        await serverSDK().client.auth.set({
+          providerID: props.provider,
+          auth: { type: "api", key },
+        })
+      }
+      await complete()
+    }
+
+    return (
+      <div class="flex flex-col gap-6">
+        <div class="text-14-regular text-text-base">
+          Connect to a LiteLLM proxy server. Models will be discovered automatically.
+        </div>
+        <form onSubmit={handleSubmit} class="flex flex-col items-start gap-4">
+          <TextField
+            autofocus
+            type="text"
+            label="Base URL"
+            placeholder="http://localhost:4000"
+            name="baseURL"
+          />
+          <TextField
+            type="text"
+            label="API Key (optional)"
+            placeholder="sk-..."
+            name="apiKey"
+          />
+          <Button class="w-auto" type="submit" size="large" variant="primary">
+            {language.t("common.submit")}
+          </Button>
+        </form>
+      </div>
+    )
+  }
+
   function OAuthCodeView() {
     const [formStore, setFormStore] = createStore({
       value: "",
@@ -782,6 +835,9 @@ function ProviderConnection(props: {
                   <span>{language.t("provider.connect.status.failed", { error: store.error ?? "" })}</span>
                 </div>
               </div>
+            </Match>
+            <Match when={method()?.type === "api" && props.provider === "litellm"}>
+              <LiteLLMAuthView />
             </Match>
             <Match when={method()?.type === "api"}>
               <ApiAuthView />

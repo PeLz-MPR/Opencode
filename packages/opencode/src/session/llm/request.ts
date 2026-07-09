@@ -156,12 +156,13 @@ export const prepare = Effect.fn("LLMRequestPrep.prepare")(function* (input: Pre
   ) {
     for (const key of Object.keys(tools)) tools[key] = { ...tools[key], strict: false }
   }
+
   if (
-    input.model.providerID.includes("github-copilot") &&
+    (input.model.providerID === "litellm" || input.model.providerID.includes("github-copilot")) &&
     Object.keys(tools).length === 0 &&
     hasToolCalls(input.messages)
   ) {
-    // Copilot needs a tools field when replaying prior tool calls, even if no tools are currently enabled.
+    // Copilot and LiteLLM need a tools field when replaying prior tool calls, even if no tools are currently enabled.
     tools["_noop"] = aiTool({
       description: "Do not call this tool. It exists only for API compatibility and must never be invoked.",
       inputSchema: jsonSchema({
@@ -182,7 +183,10 @@ export const prepare = Effect.fn("LLMRequestPrep.prepare")(function* (input: Pre
     system,
     messages,
     tools: Object.fromEntries(Object.entries(tools).toSorted(([a], [b]) => a.localeCompare(b))),
-    params,
+    params: {
+      ...params,
+      options: filterInternalOptions(params.options),
+    },
     messageTransformOptions: options,
     headers: {
       ...(input.model.providerID.startsWith("opencode")
@@ -211,6 +215,11 @@ function resolveTools(input: Pick<PrepareInput, "tools" | "agent" | "permission"
     Permission.merge(input.agent.permission, input.permission ?? []),
   )
   return Record.filter(input.tools, (_, k) => input.user.tools?.[k] !== false && !disabled.has(k))
+}
+
+function filterInternalOptions(options: Record<string, any>) {
+  const { underlyingModel, ...rest } = options
+  return rest
 }
 
 export function hasToolCalls(messages: ModelMessage[]): boolean {

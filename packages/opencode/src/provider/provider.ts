@@ -19,6 +19,7 @@ import { Global } from "@opencode-ai/core/global"
 import path from "path"
 import { pathToFileURL } from "url"
 import { Effect, Layer, Context, Schema, Types } from "effect"
+import { Agent as UndiciAgent, fetch as undiciFetch } from "undici"
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
 import { EffectPromise } from "@/effect/promise"
@@ -31,8 +32,13 @@ import { ModelV2 } from "@opencode-ai/core/model"
 import { ModelStatus } from "./model-status"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { ProviderError } from "./error"
+import { LiteLLM } from "./litellm"
 
 const OPENAI_HEADER_TIMEOUT_DEFAULT = 10_000
+
+// Some LiteLLM deployments sit behind proxies (NGINX ingress, Azure App Gateway)
+// that buffer SSE on HTTP/1.1 but stream correctly on HTTP/2.
+const litellmDispatcher = new UndiciAgent({ allowH2: true })
 
 function wrapSSE(res: Response, ms: number, ctl: AbortController) {
   if (typeof ms !== "number" || ms <= 0) return res
@@ -850,6 +856,61 @@ function custom(dep: CustomDep): Record<string, CustomLoader> {
           },
         },
       }),
+    litellm: Effect.fnUntraced(function* (provider: Info) {
+      const cfg = yield* dep.config()
+      const providerConfig = cfg.provider?.["litellm"]
+
+      const litellmAuth = yield* dep.auth("litellm")
+
+      const env = yield* dep.env()
+      const apiKeyEnv = env["LITELLM_API_KEY"]
+      const hostEnv = env["LITELLM_HOST"]
+      const baseUrlEnv = env["LITELLM_BASE_URL"]
+      const timeoutEnv = env["LITELLM_TIMEOUT"]
+
+      // Skip discovery when there is no configuration at all
+      if (!providerConfig && !apiKeyEnv && !hostEnv && !baseUrlEnv && litellmAuth?.type !== "api")
+        return { autoload: false }
+
+      const baseURL = providerConfig?.options?.baseURL ?? hostEnv ?? baseUrlEnv ?? "http://localhost:4000"
+
+      const apiKey =
+        providerConfig?.options?.apiKey ?? apiKeyEnv ?? (litellmAuth?.type === "api" ? litellmAuth.key : undefined)
+      const customHeaders = providerConfig?.options?.headers ?? {}
+
+      const timeout = Number(timeoutEnv ?? "5000")
+      const discovered = yield* Effect.promise(() =>
+        LiteLLM.discover(baseURL, {
+          apiKey,
+          headers: customHeaders,
+          timeout,
+        }),
+      )
+
+      if (discovered) {
+        for (const [modelID, model] of Object.entries(discovered)) {
+          if (!provider.models[modelID]) {
+            provider.models[modelID] = model
+          }
+        }
+      }
+
+      if (Object.keys(provider.models).length === 0) return { autoload: false }
+
+      return {
+        autoload: true,
+        options: {
+          baseURL,
+          apiKey,
+          fetch: (input: any, init?: any) =>
+            undiciFetch(typeof input === "string" ? input : (input as Request).url, {
+              ...init,
+              dispatcher: litellmDispatcher,
+            }) as unknown as Promise<Response>,
+          ...(Object.keys(customHeaders).length > 0 ? { headers: customHeaders } : {}),
+        },
+      }
+    }),
     "snowflake-cortex": Effect.fnUntraced(function* (input: Info) {
       const env = yield* dep.env()
       const auth = yield* dep.auth(input.id)
@@ -1073,7 +1134,8 @@ export function toPublicInfo(provider: Info): Info {
 }
 
 export function defaultModelIDs<T extends { models: Record<string, { id: string }> }>(providers: Record<string, T>) {
-  return mapValues(providers, (item) => sort(Object.values(item.models))[0].id)
+  const populated = pickBy(providers, (item) => Object.keys(item.models).length > 0)
+  return mapValues(populated, (item) => sort(Object.values(item.models))[0].id)
 }
 
 export class ModelNotFoundError extends Schema.TaggedErrorClass<ModelNotFoundError>()("ProviderModelNotFoundError", {
@@ -1368,6 +1430,17 @@ const layer = Layer.effect(
           return true
         }
 
+        // Seed LiteLLM provider so it is always available for interactive configuration
+        if (!database["litellm"]) {
+          database["litellm"] = {
+            id: ProviderV2.ID.make("litellm"),
+            name: "LiteLLM",
+            env: ["LITELLM_API_KEY"],
+            options: {},
+            source: "custom",
+            models: {},
+          }
+        }
         for (const hook of plugins) {
           const p = hook.provider
           const models = p?.models
