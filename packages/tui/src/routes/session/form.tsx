@@ -141,7 +141,8 @@ function requestOptions(form: FormInfo) {
 }
 
 export function FormPrompt(props: { form: FormInfo }) {
-  return props.form.mode === "url" ? <UrlPrompt form={props.form} /> : <FieldsPrompt form={props.form} />
+  if (props.form.mode === "url") return <UrlPrompt form={props.form} />
+  return <FieldsPrompt form={props.form} />
 }
 
 function UrlPrompt(props: { form: FormInfo & { mode: "url" } }) {

@@ -1,16 +1,23 @@
-import type { Context as PluginContext } from "@opencode-ai/plugin/v2/effect/plugin"
+import { Plugin } from "@opencode-ai/plugin/v2/effect"
+import type { IntegrationDefinition, IntegrationMethodRegistration } from "@opencode-ai/plugin/v2/effect/integration"
 import { AgentV2 } from "@opencode-ai/core/agent"
 import { Catalog } from "@opencode-ai/core/catalog"
 import { Credential } from "@opencode-ai/core/credential"
 import { Integration } from "@opencode-ai/core/integration"
 import { ModelV2 } from "@opencode-ai/core/model"
 import { ProviderV2 } from "@opencode-ai/core/provider"
-import type { IntegrationEnvMethod, IntegrationKeyMethod, IntegrationOAuthMethod } from "@opencode-ai/sdk/v2/types"
+import { WebSearch } from "@opencode-ai/core/websearch"
+import type {
+  CredentialOAuth,
+  IntegrationEnvMethod,
+  IntegrationKeyMethod,
+  IntegrationOAuthMethod,
+} from "@opencode-ai/sdk/v2/types"
 import { Effect, Stream } from "effect"
 
-type Overrides = Partial<Omit<PluginContext, "options">>
+type Overrides = Partial<Omit<Plugin.Context, "options">>
 
-export function host(overrides: Overrides = {}): PluginContext {
+export function host(overrides: Overrides = {}): Plugin.Context {
   return {
     options: {},
     agent: overrides.agent ?? {
@@ -53,6 +60,7 @@ export function host(overrides: Overrides = {}): PluginContext {
         complete: () => Effect.die("unused integration.attempt.complete"),
         cancel: () => Effect.die("unused integration.attempt.cancel"),
       },
+      register: () => Effect.die("unused integration.register"),
       transform: () => Effect.die("unused integration.transform"),
       reload: () => Effect.die("unused integration.reload"),
       connection: {
@@ -77,6 +85,9 @@ export function host(overrides: Overrides = {}): PluginContext {
       transform: () => Effect.die("unused tool.transform"),
       hook: () => Effect.die("unused tool.hook"),
     },
+    websearch: overrides.websearch ?? {
+      register: () => Effect.die("unused websearch.register"),
+    },
     session: overrides.session ?? {
       create: () => Effect.die("unused session.create"),
       get: () => Effect.die("unused session.get"),
@@ -90,7 +101,7 @@ export function host(overrides: Overrides = {}): PluginContext {
   }
 }
 
-export function agentHost(agent: AgentV2.Interface): PluginContext["agent"] {
+export function agentHost(agent: AgentV2.Interface): Plugin.Context["agent"] {
   return {
     list: () => Effect.die("unused agent.list"),
     reload: agent.reload,
@@ -115,7 +126,7 @@ export function agentHost(agent: AgentV2.Interface): PluginContext["agent"] {
   }
 }
 
-export function catalogHost(catalog: Catalog.Interface): PluginContext["catalog"] {
+export function catalogHost(catalog: Catalog.Interface): Plugin.Context["catalog"] {
   return {
     provider: {
       list: () => Effect.die("unused catalog.provider.list"),
@@ -187,7 +198,7 @@ export function catalogHost(catalog: Catalog.Interface): PluginContext["catalog"
   }
 }
 
-export function integrationHost(integration: Integration.Interface): PluginContext["integration"] {
+export function integrationHost(integration: Integration.Interface): Plugin.Context["integration"] {
   return {
     list: () => Effect.die("unused integration.list"),
     get: () => Effect.die("unused integration.get"),
@@ -208,6 +219,7 @@ export function integrationHost(integration: Integration.Interface): PluginConte
           connection.type === "credential" ? { ...connection, id: Credential.ID.make(connection.id) } : connection,
         ),
     },
+    register: (definition) => integration.transform((draft) => registerIntegration(draft, definition)),
     transform: (callback) =>
       integration.transform((draft) =>
         callback({
@@ -220,77 +232,83 @@ export function integrationHost(integration: Integration.Interface): PluginConte
           remove: (id) => draft.remove(Integration.ID.make(id)),
           method: {
             list: (id) => draft.method.list(Integration.ID.make(id)).map(method),
-            update: (input) => {
-              if ("authorize" in input) {
-                const methodID = Integration.MethodID.make(input.method.id)
-                const refresh = input.refresh
-                draft.method.update({
-                  integrationID: Integration.ID.make(input.integrationID),
-                  method: { ...input.method, id: methodID },
-                  authorize: (inputs) =>
-                    input.authorize(inputs).pipe(
-                      Effect.map((authorization) => {
-                        if (authorization.mode === "auto") {
-                          return {
-                            ...authorization,
-                            callback: authorization.callback.pipe(
-                              Effect.map((credential) =>
-                                Credential.OAuth.make({
-                                  ...credential,
-                                  methodID: Integration.MethodID.make(credential.methodID),
-                                }),
-                              ),
-                            ),
-                          }
-                        }
-                        return {
-                          ...authorization,
-                          callback: (code: string) =>
-                            authorization.callback(code).pipe(
-                              Effect.map((credential) =>
-                                Credential.OAuth.make({
-                                  ...credential,
-                                  methodID: Integration.MethodID.make(credential.methodID),
-                                }),
-                              ),
-                            ),
-                        }
-                      }),
-                    ),
-                  ...(refresh
-                    ? {
-                        refresh: (value: Credential.OAuth) =>
-                          refresh(value).pipe(
-                            Effect.map((next) =>
-                              Credential.OAuth.make({
-                                ...next,
-                                methodID: Integration.MethodID.make(next.methodID),
-                              }),
-                            ),
-                          ),
-                      }
-                    : {}),
-                  ...(input.label ? { label: input.label } : {}),
-                })
-                return
-              }
-              if (input.method.type === "env") {
-                draft.method.update({
-                  integrationID: Integration.ID.make(input.integrationID),
-                  method: { ...input.method, names: [...input.method.names] },
-                })
-                return
-              }
-              draft.method.update({
-                integrationID: Integration.ID.make(input.integrationID),
-                method: input.method,
-              })
-            },
+            update: (input) => draft.method.update(methodImplementation(input)),
             remove: (id, item) => draft.method.remove(Integration.ID.make(id), internalMethod(item)),
           },
         }),
       ),
   }
+}
+
+export function webSearchHost(websearch: WebSearch.Interface): Plugin.Context["websearch"] {
+  return {
+    register: (definition) =>
+      websearch.register({
+        id: WebSearch.ID.make(definition.id),
+        name: definition.name,
+        execute: definition.execute,
+      }),
+  }
+}
+
+function registerIntegration(draft: Integration.Draft, definition: IntegrationDefinition) {
+  const integrationID = Integration.ID.make(definition.id)
+  draft.update(integrationID, (integration) => (integration.name = definition.name))
+  for (const item of definition.methods ?? []) {
+    if (item.type === "env") {
+      draft.method.update(methodImplementation({ integrationID: definition.id, method: item }))
+      continue
+    }
+    if (item.type === "key") {
+      draft.method.update(methodImplementation({ integrationID: definition.id, method: item }))
+      continue
+    }
+    const { authorize, refresh, credentialLabel, ...method } = item
+    draft.method.update(
+      methodImplementation({
+        integrationID: definition.id,
+        method,
+        authorize,
+        ...(refresh ? { refresh } : {}),
+        ...(credentialLabel ? { label: credentialLabel } : {}),
+      }),
+    )
+  }
+}
+
+function methodImplementation(input: IntegrationMethodRegistration): Integration.Implementation {
+  if ("authorize" in input) {
+    const refresh = input.refresh
+    return {
+      integrationID: Integration.ID.make(input.integrationID),
+      method: { ...input.method, id: Integration.MethodID.make(input.method.id) },
+      authorize: (inputs) =>
+        input.authorize(inputs).pipe(
+          Effect.map((authorization) => {
+            if (authorization.mode === "auto") {
+              return { ...authorization, callback: authorization.callback.pipe(Effect.map(oauthCredential)) }
+            }
+            return {
+              ...authorization,
+              callback: (code: string) => authorization.callback(code).pipe(Effect.map(oauthCredential)),
+            }
+          }),
+        ),
+      ...(refresh ? { refresh: (value: Credential.OAuth) => refresh(value).pipe(Effect.map(oauthCredential)) } : {}),
+      ...(input.label ? { label: input.label } : {}),
+    }
+  }
+  if (input.method.type === "env") {
+    return {
+      integrationID: Integration.ID.make(input.integrationID),
+      method: { ...input.method, names: [...input.method.names] },
+    }
+  }
+  return { integrationID: Integration.ID.make(input.integrationID), method: input.method }
+}
+
+function oauthCredential(value: CredentialOAuth) {
+  return Credential.OAuth.make({ ...value, methodID: Integration.MethodID.make(value.methodID) })
 }
 
 function method(value: Integration.Method) {

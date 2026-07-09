@@ -25,6 +25,7 @@ const INTEGRATION_PRIORITY: Record<string, number> = {
 type ConnectMethod = Exclude<IntegrationInfo["methods"][number], { type: "env" }>
 type IntegrationAttempt = IntegrationConnectOauthOutput["data"]
 type OnIntegrationConnected = (providerID?: string) => void
+type WebSearchProvider = { id: string; name: string }
 
 export function integrationOptions(list: IntegrationInfo[]) {
   return list.toSorted(
@@ -53,29 +54,61 @@ export function connectionSummary(integration: IntegrationInfo) {
     .join(", ")
 }
 
-export function DialogIntegration(props: { onConnected?: OnIntegrationConnected } = {}) {
+export function DialogIntegration(
+  props: { onConnected?: OnIntegrationConnected; integrationID?: string; connectionOnly?: boolean } = {},
+) {
   const data = useData()
   const dialog = useDialog()
   const { theme } = useTheme()
-  const options = createMemo(() =>
-    integrationOptions(data.location.integration.list() ?? []).map((integration) => {
-      const methods = connectMethods(integration)
-      const connected = integration.connections.length > 0
-      return {
-        title: integration.name,
-        value: integration.id,
-        description: methods.length ? undefined : "Environment only",
-        footer: connectionSummary(integration) || undefined,
-        category: integration.id in INTEGRATION_PRIORITY ? "Popular" : "Services",
-        disabled: methods.length === 0,
-        gutter: connected ? () => <text fg={theme.success}>✓</text> : undefined,
-        onSelect: () =>
-          credentialConnections(integration).length
-            ? manageConnections(integration, methods, dialog, props.onConnected)
-            : selectMethod(integration, methods, dialog, props.onConnected),
-      }
-    }),
-  )
+  const options = createMemo(() => {
+    const providers = data.location.websearch.list() ?? []
+    const providersByID = new Map(providers.map((provider) => [provider.id, provider]))
+    const integrations = integrationOptions(data.location.integration.list() ?? []).filter(
+      (integration) => props.integrationID === undefined || integration.id === props.integrationID,
+    )
+    const integrationIDs = new Set(integrations.map((integration) => integration.id))
+    return [
+      ...integrations.map((integration) => {
+        const methods = connectMethods(integration)
+        const connected = integration.connections.length > 0
+        const provider = providersByID.get(integration.id)
+        const selected = data.location.websearch.provider() === provider?.id
+        const credentials = credentialConnections(integration)
+        return {
+          title: integration.name,
+          value: integration.id,
+          description: methods.length === 0 ? "Environment only" : undefined,
+          footer:
+            [connectionSummary(integration), selected ? "Web search default" : undefined]
+              .filter((value) => value !== undefined && value.length > 0)
+              .join(" · ") || undefined,
+          category: provider ? "Web search" : integration.id in INTEGRATION_PRIORITY ? "Popular" : "Services",
+          disabled: methods.length === 0 && !provider,
+          gutter: connected ? () => <text fg={theme.success}>✓</text> : undefined,
+          onSelect: () => {
+            if (props.connectionOnly) {
+              return credentials.length
+                ? manageConnections(integration, methods, dialog, props.onConnected)
+                : selectMethod(integration, methods, dialog, props.onConnected)
+            }
+            if (provider) return manageWebSearch(provider, dialog, integration, methods)
+            return credentials.length
+              ? manageConnections(integration, methods, dialog, props.onConnected)
+              : selectMethod(integration, methods, dialog, props.onConnected)
+          },
+        }
+      }),
+      ...providers
+        .filter((provider) => props.integrationID === undefined && !integrationIDs.has(provider.id))
+        .map((provider) => ({
+          title: provider.name,
+          value: provider.id,
+          footer: data.location.websearch.provider() === provider.id ? "Web search default" : undefined,
+          category: "Web search",
+          onSelect: () => manageWebSearch(provider, dialog),
+        })),
+    ]
+  })
 
   return (
     <DialogSelect
@@ -88,6 +121,63 @@ export function DialogIntegration(props: { onConnected?: OnIntegrationConnected 
       }
     />
   )
+}
+
+function manageWebSearch(
+  provider: WebSearchProvider,
+  dialog: ReturnType<typeof useDialog>,
+  integration?: IntegrationInfo,
+  methods: ConnectMethod[] = [],
+) {
+  dialog.replace(() => {
+    const data = useData()
+    const sdk = useSDK()
+    const toast = useToast()
+    const credentials = integration ? credentialConnections(integration) : []
+    const selected = createMemo(() => data.location.websearch.provider() === provider.id)
+    const selectWebSearch = () => {
+      void sdk.api.websearch.provider
+        .select({
+          providerID: provider.id,
+          location: location(data),
+        })
+        .then(async () => {
+          await Promise.all([
+            ...(integration ? [data.location.integration.refresh()] : []),
+            data.location.websearch.refresh(),
+          ])
+          toast.show({ variant: "success", message: `${provider.name} is now the web search default` })
+          dialog.clear()
+        })
+        .catch(toast.error)
+    }
+
+    return (
+      <DialogSelect
+        title={provider.name}
+        options={[
+          {
+            title: selected() ? "Web search default" : "Use for web search",
+            value: "websearch",
+            disabled: selected(),
+            onSelect: selectWebSearch,
+          },
+          ...(integration && methods.length
+            ? [
+                {
+                  title: credentials.length ? "Manage connections" : "Connect",
+                  value: "connect",
+                  onSelect: () =>
+                    credentials.length
+                      ? manageConnections(integration, methods, dialog)
+                      : selectMethod(integration, methods, dialog),
+                },
+              ]
+            : []),
+        ]}
+      />
+    )
+  })
 }
 
 function manageConnections(
@@ -179,8 +269,8 @@ function KeyMethod(props: {
       placeholder="API key"
       onConfirm={(key) => {
         if (!key) return
-        void sdk.api.integration
-          .connect.key({
+        void sdk.api.integration.connect
+          .key({
             integrationID: props.integration.id,
             location: location(data),
             key,
@@ -218,8 +308,8 @@ function OAuthStarting(props: {
   const toast = useToast()
 
   onMount(() => {
-    void sdk.api.integration
-      .connect.oauth({
+    void sdk.api.integration.connect
+      .oauth({
         integrationID: props.integration.id,
         location: location(data),
         methodID: props.method.id,
@@ -287,8 +377,8 @@ function OAuthAuto(props: {
   }))
 
   const poll = () => {
-    void sdk.api.integration
-      .attempt.status({ attemptID: props.attempt.attemptID, location: location(data) })
+    void sdk.api.integration.attempt
+      .status({ attemptID: props.attempt.attemptID, location: location(data) })
       .then((result) => {
         const status = result.data
         if (status.status === "pending") {
@@ -353,8 +443,8 @@ function OAuthCode(props: {
       placeholder="Authorization code"
       onConfirm={(code) => {
         if (!code) return
-        void sdk.api.integration
-          .attempt.complete({ attemptID: props.attempt.attemptID, location: location(data), code })
+        void sdk.api.integration.attempt
+          .complete({ attemptID: props.attempt.attemptID, location: location(data), code })
           .then(() => {
             settled = true
             return connected(props.integration, data, dialog, toast, props.onConnected)

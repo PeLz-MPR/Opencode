@@ -2364,9 +2364,18 @@ function WebFetch(props: ToolProps) {
 }
 
 function WebSearch(props: ToolProps) {
+  const data = useData()
+  const [provider, setProvider] = createSignal(
+    data.location.websearch.provider() ?? stringValue(props.metadata.provider),
+  )
+  createEffect(() => {
+    if (provider()) return
+    const next = data.location.websearch.provider()
+    if (next) setProvider(next)
+  })
   return (
     <InlineTool icon="◈" pending="Searching web..." complete={stringValue(props.input.query)} part={props.part}>
-      {webSearchProviderLabel(props.metadata.provider)} "{stringValue(props.input.query)}"{" "}
+      {webSearchProviderLabel(provider())} "{stringValue(props.input.query)}"{" "}
       <Show when={numberValue(props.metadata.numResults)}>({numberValue(props.metadata.numResults)} results)</Show>
     </InlineTool>
   )

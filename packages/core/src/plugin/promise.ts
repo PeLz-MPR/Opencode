@@ -1,6 +1,7 @@
 export * as PluginPromise from "./promise"
 
 import { Plugin } from "@opencode-ai/plugin/v2/effect"
+import type { IntegrationDefinition } from "@opencode-ai/plugin/v2/integration"
 import { Effect, Scope, Stream } from "effect"
 
 type HostRegistration = { readonly dispose: Effect.Effect<void> }
@@ -87,6 +88,7 @@ export function fromPromise(plugin: PromisePlugin) {
               complete: (input) => run(host.integration.attempt.complete(input)),
               cancel: (input) => run(host.integration.attempt.cancel(input)),
             },
+            register: (definition) => register(host.integration.register(adaptIntegration(definition))),
             transform: transform(host.integration),
             reload: () => run(host.integration.reload()),
             connection: {
@@ -112,6 +114,20 @@ export function fromPromise(plugin: PromisePlugin) {
             hook: (name, callback) =>
               register(host.tool.hook(name, (event) => Effect.promise(() => Promise.resolve(callback(event))))),
           },
+          websearch: {
+            register: (definition) =>
+              register(
+                host.websearch.register({
+                  id: definition.id,
+                  name: definition.name,
+                  execute: (input, execution) =>
+                    Effect.tryPromise({
+                      try: (signal) => definition.execute(input, { ...execution, signal }),
+                      catch: (cause) => cause,
+                    }),
+                }),
+              ),
+          },
           session: {
             create: (input) => run(host.session.create(input)),
             get: (input) => run(host.session.get(input)),
@@ -126,4 +142,40 @@ export function fromPromise(plugin: PromisePlugin) {
         yield* Effect.promise(() => Promise.resolve(plugin.setup(context2)))
       }),
   })
+}
+
+function adaptIntegration(definition: IntegrationDefinition) {
+  const { methods, ...definitionInfo } = definition
+  return {
+    ...definitionInfo,
+    methods: methods?.map((method) => {
+      if (method.type !== "oauth") return method
+      const { authorize, refresh, ...methodInfo } = method
+      return {
+        ...methodInfo,
+        authorize: (inputs: Parameters<typeof authorize>[0]) =>
+          Effect.tryPromise({ try: () => authorize(inputs), catch: (cause) => cause }).pipe(
+            Effect.map((authorization) => {
+              if (authorization.mode === "auto") {
+                return {
+                  ...authorization,
+                  callback: Effect.tryPromise({ try: () => authorization.callback, catch: (cause) => cause }),
+                }
+              }
+              return {
+                ...authorization,
+                callback: (code: string) =>
+                  Effect.tryPromise({ try: () => authorization.callback(code), catch: (cause) => cause }),
+              }
+            }),
+          ),
+        ...(refresh
+          ? {
+              refresh: (credential: Parameters<typeof refresh>[0]) =>
+                Effect.tryPromise({ try: () => refresh(credential), catch: (cause) => cause }),
+            }
+          : {}),
+      }
+    }),
+  }
 }

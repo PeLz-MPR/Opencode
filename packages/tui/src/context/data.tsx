@@ -48,6 +48,8 @@ type LocationData = {
   model?: ModelInfo[]
   provider?: ProviderV2Info[]
   reference?: ReferenceInfo[]
+  websearch?: { id: string; name: string }[]
+  websearchSelected?: string | null
   // Currently running shell commands for this location, keyed by shell id. Entries are removed
   // once the command exits or is deleted, so this only ever holds in-flight shells.
   shell?: Record<string, Shell>
@@ -792,6 +794,12 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
             result.location.provider.refresh(event.location),
           ])
           break
+        case "config.updated":
+          void result.location.websearch.refresh(event.location)
+          break
+        case "websearch.updated":
+          void result.location.websearch.refresh(event.location)
+          break
         // Authenticating an MCP integration reconnects its server, which emits mcp.status.changed,
         // so the mcp list refreshes here rather than off integration.updated.
         case "mcp.status.changed":
@@ -1000,6 +1008,27 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
             setStore("location", key, { ...store.location[key], reference: mutable(result.data) })
           },
         },
+        websearch: {
+          list(location?: LocationRef) {
+            return store.location[locationKey(location ?? defaultLocation())]?.websearch
+          },
+          provider(location?: LocationRef) {
+            return store.location[locationKey(location ?? defaultLocation())]?.websearchSelected ?? undefined
+          },
+          async refresh(ref?: LocationRef) {
+            const location = { location: locationQuery(ref ?? defaultLocation()) }
+            const [providers, selected] = await Promise.all([
+              sdk.api.websearch.provider.list(location),
+              sdk.api.websearch.provider.selected(location),
+            ])
+            const key = locationKey(providers.location)
+            setStore("location", key, {
+              ...store.location[key],
+              websearch: mutable(providers.data),
+              websearchSelected: selected.data ?? null,
+            })
+          },
+        },
         skill: {
           list(location?: LocationRef) {
             return store.location[locationKey(location ?? defaultLocation())]?.skill
@@ -1067,6 +1096,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
         result.location.model.refresh(),
         result.location.provider.refresh(),
         result.location.reference.refresh(),
+        result.location.websearch.refresh(),
         result.location.command.refresh(),
         result.location.skill.refresh(),
         result.shell.refresh(),
