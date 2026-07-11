@@ -22,12 +22,15 @@ import { ProviderV2 } from "@opencode-ai/core/provider"
 import { ModelV2 } from "@opencode-ai/core/model"
 import { buildPrompt } from "@opencode-ai/core/session/compaction"
 import { SessionCompactionEvent } from "@opencode-ai/schema/session-compaction-event"
+import type { ModelMessage } from "ai"
 
 export const Event = SessionCompactionEvent
 
 export const PRUNE_MINIMUM = 20_000
 export const PRUNE_PROTECT = 40_000
 const TOOL_OUTPUT_MAX_CHARS = 2_000
+const RECENT_TAIL_AUDIT_MAX_CHARS = 4_000
+const RECENT_TAIL_AUDIT_PART_MAX_CHARS = 1_000
 const PRUNE_PROTECTED_TOOLS = ["skill"]
 const DEFAULT_TAIL_TURNS = 2
 const MIN_PRESERVE_RECENT_TOKENS = 2_000
@@ -75,6 +78,56 @@ function completedCompactions(messages: SessionV1.WithParts[]) {
     if (userIndex === undefined) return []
     return [{ userIndex, assistantIndex, summary: summaryText(msg) }]
   })
+}
+
+function recentTailAudit(messages: ModelMessage[]) {
+  const selected: Array<{ role: ModelMessage["role"]; parts: string[] }> = []
+  let remaining = RECENT_TAIL_AUDIT_MAX_CHARS
+
+  for (const message of messages.toReversed()) {
+    const parts: string[] = []
+    for (const text of recentTailMessageText(message).toReversed()) {
+      const part = text.trim()
+      if (!part) continue
+
+      const prefix = parts.length ? "\n".length : `### ${message.role}\n`.length + (selected.length ? "\n\n".length : 0)
+      if (remaining <= prefix) break
+
+      const value = truncateTail(part, Math.min(RECENT_TAIL_AUDIT_PART_MAX_CHARS, remaining - prefix))
+      parts.unshift(value)
+      remaining -= prefix + value.length
+    }
+    if (parts.length) selected.unshift({ role: message.role, parts })
+    if (remaining === 0) break
+  }
+
+  if (!selected.length) return undefined
+  return [
+    "<recent-preserved-tail-audit>",
+    "Use this text-only view only to reconcile Work State and Next Move. Do not copy it wholesale into the summary.",
+    selected.map((message) => `### ${message.role}\n${message.parts.join("\n")}`).join("\n\n"),
+    "</recent-preserved-tail-audit>",
+  ].join("\n")
+}
+
+function recentTailMessageText(message: ModelMessage) {
+  if (typeof message.content === "string") return [message.content]
+  return message.content.flatMap((part) => {
+    if (part.type === "text" || part.type === "reasoning") return [part.text]
+    if (part.type !== "tool-result") return []
+    if (part.output.type === "text" || part.output.type === "error-text") return [part.output.value]
+    if (part.output.type === "content")
+      return part.output.value.flatMap((item) => (item.type === "text" ? [item.text] : []))
+    if (part.output.type === "json" || part.output.type === "error-json") return [JSON.stringify(part.output.value)]
+    return part.output.reason ? [part.output.reason] : []
+  })
+}
+
+function truncateTail(text: string, max: number) {
+  if (text.length <= max) return text
+  const marker = "\n[truncated]"
+  if (max <= marker.length) return text.slice(-max)
+  return `${marker}${text.slice(-(max - marker.length))}`
 }
 
 function preserveRecentBudget(input: { cfg: ConfigV1.Info; model: Provider.Model }) {
@@ -191,10 +244,10 @@ const layer = Layer.effect(
       model: Provider.Model
     }) {
       const limit = input.cfg.compaction?.tail_turns ?? DEFAULT_TAIL_TURNS
-      if (limit <= 0) return { head: input.messages, tail_start_id: undefined }
+      if (limit <= 0) return { head: input.messages, tail: [], tail_start_id: undefined }
       const budget = preserveRecentBudget({ cfg: input.cfg, model: input.model })
       const all = turns(input.messages)
-      if (!all.length) return { head: input.messages, tail_start_id: undefined }
+      if (!all.length) return { head: input.messages, tail: [], tail_start_id: undefined }
       const recent = all.slice(-limit)
       const sizes = yield* Effect.forEach(
         recent,
@@ -231,9 +284,10 @@ const layer = Layer.effect(
         break
       }
 
-      if (!keep || keep.start === 0) return { head: input.messages, tail_start_id: undefined }
+      if (!keep || keep.start === 0) return { head: input.messages, tail: [], tail_start_id: undefined }
       return {
         head: input.messages.slice(0, keep.start),
+        tail: input.messages.slice(keep.start),
         tail_start_id: keep.id,
       }
     })
@@ -345,10 +399,17 @@ const layer = Layer.effect(
         { sessionID: input.sessionID },
         { context: [], prompt: undefined },
       )
-      const nextPrompt = compacting.prompt ?? buildPrompt({ previousSummary, context: compacting.context })
-      const msgs = structuredClone(selected.head)
+      const tailIDs = new Set(selected.tail.map((message) => message.info.id))
+      const msgs = structuredClone([...selected.head, ...selected.tail])
       yield* plugin.trigger("experimental.chat.messages.transform", {}, { messages: msgs })
-      const modelMessages = yield* MessageV2.toModelMessagesEffect(msgs, model, {
+      const tail = msgs.filter((message) => tailIDs.has(message.info.id))
+      const head = msgs.filter((message) => !tailIDs.has(message.info.id))
+      const context = [
+        recentTailAudit(yield* MessageV2.toModelMessagesEffect(tail, model, { stripMedia: true })),
+        ...compacting.context,
+      ].filter((item): item is string => Boolean(item))
+      const nextPrompt = compacting.prompt ?? buildPrompt({ previousSummary, context })
+      const modelMessages = yield* MessageV2.toModelMessagesEffect(head, model, {
         stripMedia: true,
         toolOutputMaxChars: TOOL_OUTPUT_MAX_CHARS,
       })
