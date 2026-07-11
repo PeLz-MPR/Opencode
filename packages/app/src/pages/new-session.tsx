@@ -21,7 +21,7 @@ import { useServerSync } from "@/context/server-sync"
 import { useLanguage } from "@/context/language"
 import { useSettings } from "@/context/settings"
 import { createPromptInputController, createPromptProjectControls } from "@/pages/session/composer"
-import { useSessionKey } from "@/pages/session/session-layout"
+import { useSessionLayout } from "@/pages/session/session-layout"
 import { useComposerCommands } from "@/pages/session/use-composer-commands"
 import { NEW_SESSION_CONTENT_WIDTH } from "@/pages/session/new-session-layout"
 import { PromptWorkspaceSelector } from "@/components/prompt-workspace-selector"
@@ -33,15 +33,17 @@ import { Persist, persisted } from "@/utils/persist"
 import createPresence from "solid-presence"
 import { useLocal } from "@/context/local"
 import { createPromptModelSelection } from "@/pages/session/composer/prompt-model-selection"
+import { useTerminal } from "@/context/terminal"
+import { TerminalPanel } from "@/pages/session/terminal-panel"
 
 const workspaceBarEnabled = import.meta.env.VITE_OPENCODE_CHANNEL !== "prod"
 const providerTipDismissalDuration = 30 * 24 * 60 * 60 * 1000
 const providerTipExitDuration = 250
 
 /**
- * The `/new-session` draft page. Unlike `session.tsx`, this only renders the prompt
- * composer for a brand-new session — no terminal, review pane, file tree, or message
- * timeline. Submitting promotes the draft into a real session (see prompt-input/submit).
+ * The `/new-session` draft page. Unlike `session.tsx`, this renders the prompt composer
+ * for a brand-new session plus the workspace terminal, but no review pane, file tree, or
+ * message timeline. Submitting promotes the draft into a real session (see prompt-input/submit).
  */
 export default function NewSessionPage() {
   const prompt = usePrompt()
@@ -54,7 +56,8 @@ export default function NewSessionPage() {
   const command = useCommand()
   const providers = useProviders(() => sdk().directory)
   const openProviderSettings = useSettingsDialog("providers")
-  const route = useSessionKey()
+  const route = useSessionLayout()
+  const terminal = useTerminal()
   const [searchParams, setSearchParams] = useSearchParams<{ draftId?: string; prompt?: string }>()
   const local = useLocal()
   const model = createPromptModelSelection({ agent: local.agent.current })
@@ -75,6 +78,11 @@ export default function NewSessionPage() {
     onDone: () => inputRef?.focus(),
   })
 
+  const openTerminal = () => {
+    if (terminal.all().length > 0) terminal.new()
+    route.view().terminal.open()
+  }
+
   command.register("new-session", () => [
     {
       id: "input.focus",
@@ -82,6 +90,22 @@ export default function NewSessionPage() {
       category: language.t("command.category.view"),
       keybind: "ctrl+l",
       onSelect: () => inputRef?.focus(),
+    },
+    {
+      id: "terminal.toggle",
+      title: language.t("command.terminal.toggle"),
+      category: language.t("command.category.view"),
+      keybind: "ctrl+`",
+      slash: "terminal",
+      onSelect: () => route.view().terminal.toggle(),
+    },
+    {
+      id: "terminal.new",
+      title: language.t("command.terminal.new"),
+      description: language.t("command.terminal.new.description"),
+      category: language.t("command.category.terminal"),
+      keybind: "ctrl+alt+t",
+      onSelect: openTerminal,
     },
   ])
 
@@ -209,6 +233,7 @@ export default function NewSessionPage() {
           </div>
         </div>
       </div>
+      <TerminalPanel />
     </div>
   )
 }

@@ -11,17 +11,18 @@ export const useSessionKey = () => {
   const sdk = useSDK()
   const serverSDK = useServerSDK()
   const scope = createMemo(() => serverSDK().scope)
-  const directory = createMemo(() => base64Encode(sdk().directory))
-  const workspaceKey = createMemo(() => SessionStateKey.from(scope(), SessionRouteKey.fromRoute(directory())))
-  const sessionKey = createMemo(() => SessionStateKey.from(scope(), SessionRouteKey.fromRoute(directory(), params.id)))
-  return { params, sessionKey, workspaceKey }
+  const dir = createMemo(() => params.dir ?? base64Encode(sdk().directory))
+  const workspaceKey = createMemo(() => SessionStateKey.from(scope(), SessionRouteKey.fromRoute(dir())))
+  const sessionKey = createMemo(() => SessionStateKey.from(scope(), SessionRouteKey.fromRoute(dir(), params.id)))
+  return { params, dir, sessionKey, workspaceKey }
 }
 
 export const useSessionLayout = () => {
   const layout = useLayout()
-  const { params, sessionKey, workspaceKey } = useSessionKey()
+  const { params, dir, sessionKey, workspaceKey } = useSessionKey()
   return {
     params,
+    dir,
     sessionKey,
     workspaceKey,
     tabs: createMemo(() => layout.tabs(sessionKey)),
