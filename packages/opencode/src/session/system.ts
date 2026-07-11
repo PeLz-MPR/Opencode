@@ -23,6 +23,7 @@ import { LocationServiceMap, locationServiceMapLayer } from "@opencode-ai/core/l
 import { Reference } from "@opencode-ai/core/reference"
 import { MCP } from "@/mcp"
 import { PermissionV1 } from "@opencode-ai/core/v1/permission"
+import { escapeHtml } from "@/util/html"
 
 export function provider(model: Provider.Model) {
   if (model.api.id.includes("muse-spark")) return [PROMPT_META]
@@ -119,8 +120,8 @@ const layer = Layer.effect(
         return [
           "<mcp_instructions>",
           ...instructions.flatMap((item) => [
-            `  <server name="${item.name}">`,
-            ...item.instructions.split("\n").map((line) => `    ${line}`),
+            `  <server name="${escapeHtml(item.name)}">`,
+            ...item.instructions.split("\n").map((line) => `    ${escapeHtml(line)}`),
             "  </server>",
           ]),
           "</mcp_instructions>",
