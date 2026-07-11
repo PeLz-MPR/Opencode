@@ -1,7 +1,7 @@
 // Client data layer: apply server events and cache API reads into a Solid store.
-// Prefer straightforward projection. Do not add generation counters, stale-response
-// merges, live/history overlays, or other race machinery here—last write wins.
-// Reconnect may re-bootstrap; that is enough. UI and the server own ordering concerns.
+// Prefer straightforward projection. API reads replace cached state, except admitted
+// inputs survive history refresh until the server projects them. Do not add generation
+// counters or live/history overlays here. UI and the server own ordering concerns.
 
 import type {
   AgentInfo,
@@ -28,7 +28,15 @@ import type { OpenCodeEvent } from "@opencode-ai/client/promise"
 import { createStore, produce, reconcile } from "solid-js/store"
 import { createSimpleContext } from "./helper"
 import { useSDK } from "./sdk"
-import { createSignal, onCleanup } from "solid-js"
+import { batch, createSignal, onCleanup } from "solid-js"
+import {
+  applyTimelineOperations,
+  fromPending,
+  pendingCompactions,
+  visibleMessages,
+  type SessionTimelineWork,
+  type SessionTimelineOperation,
+} from "./session-timeline"
 
 export type DataSessionStatus = "idle" | "running"
 
@@ -62,8 +70,7 @@ type Data = {
     family: Record<string, string[]>
     status: Record<string, DataSessionStatus>
     message: Record<string, SessionMessageInfo[]>
-    input: Record<string, string[]>
-    compaction: Record<string, string[]>
+    pending: Record<string, SessionTimelineWork[]>
     permission: Record<string, PermissionV2Request[]>
     // Pending forms keyed by owner: a session ID or the temporary "global" elicitation sentinel.
     form: Record<string, FormWithLocation[]>
@@ -91,8 +98,7 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
         family: {},
         status: {},
         message: {},
-        input: {},
-        compaction: {},
+        pending: {},
         permission: {},
         form: {},
       },
@@ -107,6 +113,11 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
       directory: process.cwd(),
     })
     const messageIndex = new Map<string, Map<string, number>>()
+    const timelineHydrated = new Set<string>()
+    const timelineRefreshes = new Map<
+      string,
+      { token: object; operations: SessionTimelineOperation[]; promise: Promise<void> }
+    >()
     let bootstrapping: Promise<void> | undefined
     let connected = false
 
@@ -114,18 +125,21 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
       setStore("session", "status", sessionID, status)
     }
 
-    function addCompaction(sessionID: string, inputID: string) {
-      if (store.session.compaction[sessionID]?.includes(inputID)) return
-      setStore("session", "compaction", sessionID, [...(store.session.compaction[sessionID] ?? []), inputID])
-    }
-
-    function removeCompaction(sessionID: string, inputID?: string) {
-      if (!inputID || !store.session.compaction[sessionID]?.includes(inputID)) return
+    function applyTimelineOperation(sessionID: string, operation: SessionTimelineOperation) {
+      const refresh = timelineRefreshes.get(sessionID)
+      if (refresh) refresh.operations.push(operation)
       setStore(
         "session",
-        "compaction",
+        "pending",
         sessionID,
-        store.session.compaction[sessionID].filter((id) => id !== inputID),
+        reconcile(
+          applyTimelineOperations(
+            store.session.pending[sessionID] ?? [],
+            [operation],
+            new Set((store.session.message[sessionID] ?? []).map((message) => message.id)),
+          ),
+          { key: "id" },
+        ),
       )
     }
 
@@ -144,13 +158,16 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
         index.set(item.id, messages.length)
         messages.push(item)
       },
+      get(messages: SessionMessageInfo[] | undefined, index: Map<string, number> | undefined, messageID: string) {
+        const position = index?.get(messageID)
+        return position === undefined ? undefined : messages?.[position]
+      },
       activeAssistant(messages: SessionMessageInfo[]) {
         const item = messages.findLast((item) => item.type === "assistant" && !item.time.completed)
         return item?.type === "assistant" ? item : undefined
       },
       assistant(messages: SessionMessageInfo[], index: Map<string, number>, messageID: string) {
-        const position = index.get(messageID)
-        const item = position === undefined ? undefined : messages[position]
+        const item = message.get(messages, index, messageID)
         return item?.type === "assistant" ? item : undefined
       },
       shell(messages: SessionMessageInfo[], shellID: string) {
@@ -230,15 +247,16 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
     }
 
     function removeSession(sessionID: string) {
+      timelineRefreshes.delete(sessionID)
       messageIndex.delete(sessionID)
+      timelineHydrated.delete(sessionID)
       setStore(
         "session",
         produce((draft) => {
           delete draft.info[sessionID]
           delete draft.status[sessionID]
           delete draft.message[sessionID]
-          delete draft.input[sessionID]
-          delete draft.compaction[sessionID]
+          delete draft.pending[sessionID]
           delete draft.permission[sessionID]
           delete draft.form[sessionID]
           for (const [rootID, family] of Object.entries(draft.family)) {
@@ -326,51 +344,27 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
           }
           break
         case "session.input.promoted": {
-          message.update(event.data.sessionID, (draft, index) => {
-            const position = index.get(event.data.inputID)
-            if (position === undefined) return
-            const existing = draft[position]
-            if (!existing || !store.session.input[event.data.sessionID]?.includes(event.data.inputID)) return
-            existing.time.created = event.created
-            draft.splice(position, 1)
-            draft.push(existing)
-            index.clear()
-            draft.forEach((message, indexValue) => index.set(message.id, indexValue))
+          applyTimelineOperation(event.data.sessionID, {
+            type: "promoted",
+            inputID: event.data.inputID,
+            promotedSeq: event.durable.seq,
+            created: event.created,
           })
-          setStore(
-            "session",
-            "input",
-            event.data.sessionID,
-            (store.session.input[event.data.sessionID] ?? []).filter((id) => id !== event.data.inputID),
-          )
           break
         }
-        case "session.input.admitted":
-          if (!store.session.input[event.data.sessionID]?.includes(event.data.inputID))
-            setStore("session", "input", event.data.sessionID, [
-              ...(store.session.input[event.data.sessionID] ?? []),
-              event.data.inputID,
-            ])
-          message.update(event.data.sessionID, (draft, index) => {
-            message.append(
-              draft,
-              index,
-              event.data.input.type === "user"
-                ? {
-                    id: event.data.inputID,
-                    type: "user",
-                    ...event.data.input.data,
-                    time: { created: event.created },
-                  }
-                : {
-                    id: event.data.inputID,
-                    type: "synthetic",
-                    ...event.data.input.data,
-                    time: { created: event.created },
-                  },
-            )
+        case "session.input.admitted": {
+          applyTimelineOperation(event.data.sessionID, {
+            type: "admitted",
+            work: fromPending({
+              id: event.data.inputID,
+              sessionID: event.data.sessionID,
+              admittedSeq: event.durable.seq,
+              timeCreated: event.created,
+              ...event.data.input,
+            }),
           })
           break
+        }
         case "session.instructions.updated":
           message.update(event.data.sessionID, (draft, index) => {
             message.append(draft, index, {
@@ -629,19 +623,29 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
           setSessionStatus(event.data.sessionID, "running")
           break
         case "session.compaction.admitted":
-          addCompaction(event.data.sessionID, event.data.inputID)
+          applyTimelineOperation(event.data.sessionID, {
+            type: "admitted",
+            work: {
+              kind: "compaction",
+              id: event.data.inputID,
+              admittedSeq: event.durable.seq,
+            },
+          })
           break
         case "session.compaction.started":
-          removeCompaction(event.data.sessionID, event.data.inputID)
-          message.update(event.data.sessionID, (draft, index) => {
-            message.append(draft, index, {
-              id: event.data.inputID ?? messageIDFromEvent(event.id),
-              type: "compaction",
-              status: "running",
-              reason: event.data.reason,
-              summary: "",
-              recent: event.data.recent ?? "",
-              time: { created: event.created },
+          batch(() => {
+            if (event.data.inputID)
+              applyTimelineOperation(event.data.sessionID, { type: "removed", inputID: event.data.inputID })
+            message.update(event.data.sessionID, (draft, index) => {
+              message.append(draft, index, {
+                id: event.data.inputID ?? messageIDFromEvent(event.id),
+                type: "compaction",
+                status: "running",
+                reason: event.data.reason,
+                summary: "",
+                recent: event.data.recent ?? "",
+                time: { created: event.created },
+              })
             })
           })
           break
@@ -663,15 +667,11 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
             setStore("session", "info", event.data.sessionID, "revert", undefined)
           break
         case "session.revert.committed":
+          timelineRefreshes.delete(event.data.sessionID)
           if (store.session.info[event.data.sessionID]) {
             setStore("session", "info", event.data.sessionID, "revert", undefined)
           }
-          setStore(
-            "session",
-            "input",
-            event.data.sessionID,
-            (store.session.input[event.data.sessionID] ?? []).filter((id) => id < event.data.to),
-          )
+          applyTimelineOperation(event.data.sessionID, { type: "reverted", to: event.data.to })
           message.update(event.data.sessionID, (draft, index) => {
             const position = draft.findIndex((item) => item.id >= event.data.to)
             if (position === -1) return
@@ -709,27 +709,30 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
           })
           break
         case "session.compaction.failed":
-          removeCompaction(event.data.sessionID, event.data.inputID)
-          message.update(event.data.sessionID, (draft, index) => {
-            const position = draft.findLastIndex((item) => item.type === "compaction" && item.status === "running")
-            const current = draft[position]
-            const failed: Extract<SessionMessageInfo, { type: "compaction"; status: "failed" }> = {
-              id: current?.id ?? event.data.inputID ?? messageIDFromEvent(event.id),
-              type: "compaction",
-              status: "failed",
-              reason: event.data.reason ?? "manual",
-              error: event.data.error ?? {
-                type: "compaction.failed",
-                message: "Compaction failed before recording an error",
-              },
-              metadata: current?.type === "compaction" ? current.metadata : event.metadata,
-              time: current?.type === "compaction" ? current.time : { created: event.created },
-            }
-            if (current?.type === "compaction") {
-              draft[position] = failed
-              return
-            }
-            message.append(draft, index, failed)
+          batch(() => {
+            if (event.data.inputID)
+              applyTimelineOperation(event.data.sessionID, { type: "removed", inputID: event.data.inputID })
+            message.update(event.data.sessionID, (draft, index) => {
+              const position = draft.findLastIndex((item) => item.type === "compaction" && item.status === "running")
+              const current = draft[position]
+              const failed: Extract<SessionMessageInfo, { type: "compaction"; status: "failed" }> = {
+                id: current?.id ?? event.data.inputID ?? messageIDFromEvent(event.id),
+                type: "compaction",
+                status: "failed",
+                reason: event.data.reason ?? "manual",
+                error: event.data.error ?? {
+                  type: "compaction.failed",
+                  message: "Compaction failed before recording an error",
+                },
+                metadata: current?.type === "compaction" ? current.metadata : event.metadata,
+                time: current?.type === "compaction" ? current.time : { created: event.created },
+              }
+              if (current?.type === "compaction") {
+                draft[position] = failed
+                return
+              }
+              message.append(draft, index, failed)
+            })
           })
           break
         case "permission.v2.asked":
@@ -806,6 +809,65 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
       }
     }
 
+    function refreshTimeline(sessionID: string): Promise<void> {
+      const existing = timelineRefreshes.get(sessionID)
+      if (existing) return existing.promise
+
+      const operations: SessionTimelineOperation[] = []
+      const token = {}
+      const baseline = new Set(
+        timelineHydrated.has(sessionID) ? (store.session.message[sessionID] ?? []).map((message) => message.id) : [],
+      )
+      const promise = (async () => {
+        const pending = await sdk.api.session.pending.list({ sessionID })
+        if (timelineRefreshes.get(sessionID)?.token !== token) return timelineRefreshes.get(sessionID)?.promise
+        const projected = await sdk.api.message.list({ sessionID, limit: 200, order: "desc" })
+        if (timelineRefreshes.get(sessionID)?.token !== token) return timelineRefreshes.get(sessionID)?.promise
+
+        const messages: SessionMessageInfo[] = projected.data.toReversed()
+        const messagePositions = new Map(messages.map((message, index) => [message.id, index]))
+        store.session.message[sessionID]
+          ?.filter((message) => !baseline.has(message.id))
+          .forEach((message) => {
+            const position = messagePositions.get(message.id)
+            if (position === undefined) {
+              messagePositions.set(message.id, messages.length)
+              messages.push(message)
+              return
+            }
+            messages[position] = message
+          })
+        const pendingWork = applyTimelineOperations(
+          pending.map(fromPending),
+          operations,
+          new Set(messages.map((message) => message.id)),
+        )
+        batch(() => {
+          messageIndex.set(sessionID, messagePositions)
+          setStore("session", "message", sessionID, reconcile(messages, { key: "id" }))
+          setStore("session", "pending", sessionID, reconcile(pendingWork, { key: "id" }))
+          timelineHydrated.add(sessionID)
+        })
+      })()
+      timelineRefreshes.set(sessionID, { token, operations, promise })
+      const cleanup = () => {
+        if (timelineRefreshes.get(sessionID)?.token === token) timelineRefreshes.delete(sessionID)
+      }
+      void promise.then(cleanup, cleanup)
+      return promise
+    }
+
+    function timelineList(sessionID: string) {
+      return visibleMessages(store.session.message[sessionID] ?? [], store.session.pending[sessionID] ?? [])
+    }
+
+    function timelineGet(sessionID: string, messageID: string) {
+      const projected = message.get(store.session.message[sessionID], messageIndex.get(sessionID), messageID)
+      if (projected) return projected
+      const work = store.session.pending[sessionID]?.find((work) => work.id === messageID)
+      return work?.kind === "input" || work?.kind === "promoted" ? work.message : undefined
+    }
+
     const result = {
       on: sdk.event.on,
       listen: sdk.event.listen,
@@ -836,27 +898,15 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
         },
         input: {
           list(sessionID: string) {
-            return store.session.input[sessionID] ?? []
+            return (store.session.pending[sessionID] ?? [])
+              .filter((work) => work.kind === "input")
+              .map((work) => work.id)
           },
           has(sessionID: string, inputID: string) {
-            return store.session.input[sessionID]?.includes(inputID) ?? false
-          },
-        },
-        compaction: {
-          list(sessionID: string) {
-            return store.session.compaction[sessionID] ?? []
-          },
-          async refresh(sessionID: string) {
-            if (!store.session.compaction[sessionID]) setStore("session", "compaction", sessionID, [])
-            setStore(
-              "session",
-              "compaction",
-              sessionID,
-              reconcile(
-                (await sdk.api.session.pending.list({ sessionID }))
-                  .filter((item) => item.type === "compaction")
-                  .map((item) => item.id),
-              ),
+            return (
+              store.session.pending[sessionID]?.some(
+                (work) => work.kind === "input" && work.id === inputID,
+              ) ?? false
             )
           },
         },
@@ -872,14 +922,21 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
             return store.session.message[sessionID] ?? []
           },
           get(sessionID: string, messageID: string) {
-            const messages = store.session.message[sessionID]
-            const position = messageIndex.get(sessionID)?.get(messageID)
-            return position === undefined ? undefined : messages?.[position]
+            return message.get(store.session.message[sessionID], messageIndex.get(sessionID), messageID)
           },
-          async refresh(sessionID: string) {
-            const messages = (await sdk.api.message.list({ sessionID, limit: 200, order: "desc" })).data.toReversed()
-            messageIndex.set(sessionID, new Map(messages.map((message, index) => [message.id, index])))
-            setStore("session", "message", sessionID, reconcile(messages))
+          refresh(sessionID: string) {
+            return refreshTimeline(sessionID)
+          },
+        },
+        timeline: {
+          list(sessionID: string) {
+            return timelineList(sessionID)
+          },
+          get(sessionID: string, messageID: string) {
+            return timelineGet(sessionID, messageID)
+          },
+          compactions(sessionID: string) {
+            return pendingCompactions(store.session.pending[sessionID] ?? [])
           },
         },
         permission: {
@@ -1136,15 +1193,15 @@ export const { use: useData, provider: DataProvider } = createSimpleContext({
     onCleanup(
       sdk.event.listen(({ details }) => {
         if (details.type === "server.connected") {
-          const messages = connected ? Object.keys(store.session.message) : []
-          const compactions = connected ? Object.keys(store.session.compaction) : []
+          const sessions = new Set([
+            ...(connected ? Object.keys(store.session.message) : []),
+            ...(connected ? Object.keys(store.session.pending) : []),
+            ...timelineRefreshes.keys(),
+          ])
+          timelineRefreshes.clear()
           connected = true
           refreshActive()
-          void Promise.allSettled([
-            bootstrap(),
-            ...messages.map(result.session.message.refresh),
-            ...compactions.map(result.session.compaction.refresh),
-          ])
+          void Promise.allSettled([bootstrap(), ...Array.from(sessions).map(result.session.message.refresh)])
           return
         }
         handleEvent(details)

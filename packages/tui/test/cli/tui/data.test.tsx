@@ -647,7 +647,7 @@ test("completes exploration when a queued prompt is promoted", async () => {
       data: { sessionID, inputID: "message-user" },
     })
     await wait(() => rows.find((row) => row.type === "group")?.completed === true)
-    expect(rows.at(-1)).toEqual({ type: "message", messageID: "message-user" })
+    expect(rows.at(-1)).toMatchObject({ id: "message-user", type: "message", messageID: "message-user" })
   } finally {
     app.renderer.destroy()
   }
@@ -656,8 +656,27 @@ test("completes exploration when a queued prompt is promoted", async () => {
 test("removes committed revert messages from local state", async () => {
   const events = createEventStream()
   const sessionID = "session-revert"
+  const messageResponse = Promise.withResolvers<Response>()
+  const messageRequested = Promise.withResolvers<void>()
+  let hydrating = false
   const calls = createFetch((url) => {
-    if (url.pathname === `/api/session/${sessionID}/message`) return json({ data: [], cursor: {} })
+    if (url.pathname === `/api/session/${sessionID}/pending` && hydrating)
+      return json({
+        data: ["msg_001", "msg_002", "msg_003"].map((id, admittedSeq) => ({
+          admittedSeq,
+          id,
+          sessionID,
+          timeCreated: admittedSeq,
+          type: "user",
+          data: { text: id },
+          delivery: "steer",
+        })),
+      })
+    if (url.pathname === `/api/session/${sessionID}/message`) {
+      if (!hydrating) return json({ data: [], cursor: {} })
+      messageRequested.resolve()
+      return messageResponse.promise
+    }
   }, events)
   let data!: ReturnType<typeof useData>
 
@@ -688,7 +707,10 @@ test("removes committed revert messages from local state", async () => {
         data: { sessionID, inputID, input: { type: "user", data: { text: inputID }, delivery: "steer" } },
       })
     }
-    await wait(() => data.session.message.ids(sessionID).length === 3)
+    await wait(() => data.session.timeline.list(sessionID).length === 3)
+    hydrating = true
+    const refresh = data.session.message.refresh(sessionID)
+    await messageRequested.promise
 
     emitEvent(events, {
       id: EventV2.ID.create(),
@@ -697,11 +719,21 @@ test("removes committed revert messages from local state", async () => {
       durable: durable(sessionID, 3),
       data: { sessionID, to: "msg_002" },
     })
+    messageResponse.resolve(
+      json({
+        data: [
+          { id: "msg_003", type: "user", text: "msg_003", time: { created: 2 } },
+          { id: "msg_002", type: "user", text: "msg_002", time: { created: 1 } },
+        ],
+        cursor: {},
+      }),
+    )
+    await refresh
 
-    await wait(() => data.session.message.ids(sessionID).length === 1)
-    expect(data.session.message.ids(sessionID)).toEqual(["msg_001"])
-    expect(data.session.message.get(sessionID, "msg_002")).toBeUndefined()
-    expect(data.session.message.get(sessionID, "msg_003")).toBeUndefined()
+    await wait(() => data.session.timeline.list(sessionID).length === 1)
+    expect(data.session.timeline.list(sessionID).map((message) => message.id)).toEqual(["msg_001"])
+    expect(data.session.timeline.get(sessionID, "msg_002")).toBeUndefined()
+    expect(data.session.timeline.get(sessionID, "msg_003")).toBeUndefined()
   } finally {
     app.renderer.destroy()
   }
@@ -1054,7 +1086,7 @@ test("tracks session status from active sessions and execution events", async ()
       durable: durable("session-manual", 1),
       data: { sessionID: "session-manual", inputID: "message-compaction" },
     })
-    await wait(() => data.session.compaction.list("session-manual").includes("message-compaction"))
+    await wait(() => data.session.timeline.compactions("session-manual").includes("message-compaction"))
     emitEvent(events, {
       id: "evt_manual_compaction_started",
       created: 1,
@@ -1072,7 +1104,7 @@ test("tracks session status from active sessions and execution events", async ()
       const message = data.session.message.get("session-manual", "message-compaction")
       return message?.type === "compaction" && message.status === "running" && message.summary === "Streamed summary"
     })
-    expect(data.session.compaction.list("session-manual")).toEqual([])
+    expect(data.session.timeline.compactions("session-manual")).toEqual([])
     const compactionRow = manualRows.find(
       (row) => row.type === "message" && row.messageID === "message-compaction",
     )
@@ -1088,7 +1120,7 @@ test("tracks session status from active sessions and execution events", async ()
       return message?.type === "compaction" && message.status === "completed"
     })
     expect(manualRows.filter((row) => row.type === "message")).toEqual([
-      { type: "message", messageID: "message-compaction" },
+      { id: "message-compaction", type: "message", messageID: "message-compaction" },
     ])
     expect(manualRows.find((row) => row.type === "message" && row.messageID === "message-compaction")).toBe(
       compactionRow,
@@ -1191,16 +1223,25 @@ test("restores queued compaction from durable pending input", async () => {
   ))
 
   try {
-    await wait(() => data.session.compaction.list(sessionID).length === 2)
-    expect(data.session.compaction.list(sessionID)).toEqual([
+    await wait(() => data.session.timeline.compactions(sessionID).length === 2)
+    expect(data.session.timeline.compactions(sessionID)).toEqual([
       "message-compaction-queued",
       "message-compaction-later",
     ])
     await wait(() => rows.filter((row) => row.type === "compaction-queued").length === 2)
     expect(rows.filter((row) => row.type === "compaction-queued")).toEqual([
-      { type: "compaction-queued", inputID: "message-compaction-queued" },
-      { type: "compaction-queued", inputID: "message-compaction-later" },
+      {
+        id: "message-compaction-queued",
+        type: "compaction-queued",
+        inputID: "message-compaction-queued",
+      },
+      {
+        id: "message-compaction-later",
+        type: "compaction-queued",
+        inputID: "message-compaction-later",
+      },
     ])
+    const queuedRow = rows.find((row) => row.id === "message-compaction-queued")
 
     emitEvent(events, {
       id: "evt_compaction_started",
@@ -1214,8 +1255,10 @@ test("restores queued compaction from durable pending input", async () => {
         inputID: "message-compaction-queued",
       },
     })
-    await wait(() => data.session.compaction.list(sessionID).length === 1)
-    expect(data.session.compaction.list(sessionID)).toEqual(["message-compaction-later"])
+    await wait(() => data.session.timeline.compactions(sessionID).length === 1)
+    expect(data.session.timeline.compactions(sessionID)).toEqual(["message-compaction-later"])
+    await wait(() => rows.some((row) => row.type === "message" && row.messageID === "message-compaction-queued"))
+    expect(rows.find((row) => row.id === "message-compaction-queued")).toBe(queuedRow)
 
     emitEvent(events, {
       id: "evt_compaction_ended",
@@ -1224,7 +1267,7 @@ test("restores queued compaction from durable pending input", async () => {
       durable: durable(sessionID, 5),
       data: { sessionID, reason: "manual", text: "Summary", recent: "" },
     })
-    expect(data.session.compaction.list(sessionID)).toEqual(["message-compaction-later"])
+    expect(data.session.timeline.compactions(sessionID)).toEqual(["message-compaction-later"])
 
     pending = []
     emitEvent(events, {
@@ -1232,7 +1275,7 @@ test("restores queued compaction from durable pending input", async () => {
       type: "server.connected",
       data: {},
     })
-    await wait(() => data.session.compaction.list(sessionID).length === 0)
+    await wait(() => data.session.timeline.compactions(sessionID).length === 0)
   } finally {
     app.renderer.destroy()
   }
@@ -2121,16 +2164,40 @@ test("settles pending tools when a live failure arrives", async () => {
   }
 })
 
-test("renders admitted prompts immediately and tracks them until promoted", async () => {
+test("preserves admitted prompts when hydration races with promotion", async () => {
   const events = createEventStream()
   const sessionID = "session-1"
   const messageID = "msg_user_1"
+  const queuedID = "msg_user_2"
+  const requested = Promise.withResolvers<void>()
+  const response = Promise.withResolvers<Response>()
   const calls = createFetch((url) => {
-    if (url.pathname === `/api/session/${sessionID}/message`)
+    if (url.pathname === `/api/session/${sessionID}/pending`)
       return json({
-        data: [{ id: messageID, type: "user", text: "hello", time: { created: 0 } }],
-        cursor: {},
+        data: [
+          {
+            admittedSeq: 0,
+            id: messageID,
+            sessionID,
+            timeCreated: 0,
+            type: "user",
+            data: { text: "hello" },
+            delivery: "steer",
+          },
+          {
+            admittedSeq: 1,
+            id: queuedID,
+            sessionID,
+            timeCreated: 1,
+            type: "user",
+            data: { text: "queued" },
+            delivery: "queue",
+          },
+        ],
       })
+    if (url.pathname !== `/api/session/${sessionID}/message`) return
+    requested.resolve()
+    return response.promise
   }, events)
   let sync!: ReturnType<typeof useData>
   let ready!: () => void
@@ -2171,18 +2238,17 @@ test("renders admitted prompts immediately and tracks them until promoted", asyn
         input: { type: "user", data: { text: "hello" }, delivery: "steer" },
       },
     })
-    await wait(() => sync.session.message.list(sessionID)?.length === 1)
-    const admitted = sync.session.message.list(sessionID)?.[0]
+    await wait(() => sync.session.timeline.list(sessionID).length === 1)
+    const admitted = sync.session.timeline.list(sessionID)[0]
     expect(admitted).toMatchObject({ id: messageID, type: "user", text: "hello" })
     expect(admitted?.metadata).toBeUndefined()
     expect(sync.session.input.list(sessionID)).toEqual([messageID])
 
-    await sync.session.message.refresh(sessionID)
-    expect(sync.session.message.list(sessionID)?.[0]?.metadata).toBeUndefined()
-
+    const refresh = sync.session.message.refresh(sessionID)
+    await requested.promise
     emitEvent(events, {
       id: "evt_prompted_1",
-      created: 0,
+      created: 1,
       type: "session.input.promoted",
       durable: durable(sessionID, 1),
       data: {
@@ -2194,17 +2260,163 @@ test("renders admitted prompts immediately and tracks them until promoted", asyn
     await wait(() => received.at(-1) === "session.input.promoted")
     expect(received.slice(-2)).toEqual(["session.input.admitted", "session.input.promoted"])
     unsubscribe()
-    const message = sync.session.message.list(sessionID)?.[0]
+    response.resolve(json({ data: [], cursor: {} }))
+    await refresh
+
+    const message = sync.session.timeline.get(sessionID, messageID)
     expect(message?.type).toBe("user")
     if (message?.type !== "user") return
     expect(message).toMatchObject({ id: messageID, text: "hello" })
     expect(message.metadata).toBeUndefined()
-    expect(sync.session.input.list(sessionID)).toEqual([])
-    expect(sync.session.message.ids(sessionID)).toEqual([messageID])
-    expect(sync.session.message.ids("missing")).toEqual([])
-    expect(sync.session.message.get(sessionID, messageID)).toBe(message)
-    expect(sync.session.message.get(sessionID, "missing")).toBeUndefined()
+    expect(sync.session.input.list(sessionID)).toEqual([queuedID])
+    expect(sync.session.timeline.list(sessionID).map((message) => message.id)).toEqual([messageID, queuedID])
+    expect(sync.session.timeline.get(sessionID, queuedID)).toMatchObject({ id: queuedID, text: "queued" })
+    expect(sync.session.timeline.list("missing")).toEqual([])
+    expect(sync.session.timeline.get(sessionID, messageID)).toBe(message)
+    expect(sync.session.timeline.get(sessionID, "missing")).toBeUndefined()
     expect(received).toHaveLength(3)
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("journals admissions after the pending snapshot and joins concurrent refreshes", async () => {
+  const events = createEventStream()
+  const sessionID = "session-journal"
+  const messageID = "msg_late"
+  const pendingResponse = Promise.withResolvers<Response>()
+  const messageResponse = Promise.withResolvers<Response>()
+  const messageRequested = Promise.withResolvers<void>()
+  let pendingCalls = 0
+  let messageCalls = 0
+  const calls = createFetch((url) => {
+    if (url.pathname === `/api/session/${sessionID}/pending`) {
+      pendingCalls += 1
+      return pendingResponse.promise
+    }
+    if (url.pathname === `/api/session/${sessionID}/message`) {
+      messageCalls += 1
+      messageRequested.resolve()
+      return messageResponse.promise
+    }
+  }, events)
+  let data!: ReturnType<typeof useData>
+  let sdk!: ReturnType<typeof useSDK>
+
+  function Probe() {
+    data = useData()
+    sdk = useSDK()
+    return <box />
+  }
+
+  const app = await testRender(() => (
+    <TestTuiContexts>
+      <SDKProvider client={createClient(calls.fetch)} api={createApi(calls.fetch)}>
+        <ProjectProvider>
+          <DataProvider>
+            <Probe />
+          </DataProvider>
+        </ProjectProvider>
+      </SDKProvider>
+    </TestTuiContexts>
+  ))
+
+  try {
+    await wait(() => sdk.connection.status() === "connected")
+    const first = data.session.message.refresh(sessionID)
+    const second = data.session.message.refresh(sessionID)
+    expect(second).toBe(first)
+    expect(pendingCalls).toBe(1)
+    expect(messageCalls).toBe(0)
+
+    pendingResponse.resolve(json({ data: [] }))
+    await messageRequested.promise
+    emitEvent(events, {
+      id: "evt_late_admission",
+      created: 1,
+      type: "session.input.admitted",
+      durable: durable(sessionID),
+      data: {
+        sessionID,
+        inputID: messageID,
+        input: { type: "user", data: { text: "late" }, delivery: "steer" },
+      },
+    })
+    messageResponse.resolve(json({ data: [], cursor: {} }))
+    await Promise.all([first, second])
+
+    expect(messageCalls).toBe(1)
+    expect(data.session.timeline.list(sessionID).map((message) => message.id)).toEqual([messageID])
+    expect(data.session.timeline.get(sessionID, messageID)).toMatchObject({ text: "late" })
+    expect(data.session.input.list(sessionID)).toEqual([messageID])
+  } finally {
+    app.renderer.destroy()
+  }
+})
+
+test("refreshes overlay-only sessions after reconnect", async () => {
+  const events = createEventStream()
+  const sessionID = "session-overlay"
+  const messageID = "msg_overlay"
+  let pendingCalls = 0
+  const calls = createFetch((url) => {
+    if (url.pathname === `/api/session/${sessionID}/pending`) {
+      pendingCalls += 1
+      return json({
+        data: [
+          {
+            admittedSeq: 0,
+            id: messageID,
+            sessionID,
+            timeCreated: 0,
+            type: "user",
+            data: { text: "overlay" },
+            delivery: "steer",
+          },
+        ],
+      })
+    }
+    if (url.pathname === `/api/session/${sessionID}/message`) return json({ data: [], cursor: {} })
+  }, events)
+  let data!: ReturnType<typeof useData>
+  let sdk!: ReturnType<typeof useSDK>
+
+  function Probe() {
+    data = useData()
+    sdk = useSDK()
+    return <box />
+  }
+
+  const app = await testRender(() => (
+    <TestTuiContexts>
+      <SDKProvider client={createClient(calls.fetch)} api={createApi(calls.fetch)}>
+        <ProjectProvider>
+          <DataProvider>
+            <Probe />
+          </DataProvider>
+        </ProjectProvider>
+      </SDKProvider>
+    </TestTuiContexts>
+  ))
+
+  try {
+    await wait(() => sdk.connection.status() === "connected")
+    emitEvent(events, {
+      id: "evt_overlay_admitted",
+      created: 0,
+      type: "session.input.admitted",
+      durable: durable(sessionID),
+      data: {
+        sessionID,
+        inputID: messageID,
+        input: { type: "user", data: { text: "overlay" }, delivery: "steer" },
+      },
+    })
+    await wait(() => data.session.timeline.list(sessionID).some((message) => message.id === messageID))
+
+    emitEvent(events, { id: "evt_reconnected", type: "server.connected", data: {} })
+    await wait(() => pendingCalls === 1)
+    expect(data.session.timeline.list(sessionID).map((message) => message.id)).toEqual([messageID])
   } finally {
     app.renderer.destroy()
   }

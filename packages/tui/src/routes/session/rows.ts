@@ -9,17 +9,18 @@ export type PartRef = {
 }
 
 export type SessionRow =
-  | { type: "message"; messageID: string }
-  | { type: "compaction-queued"; inputID: string }
-  | { type: "part"; ref: PartRef }
+  | { id: string; type: "message"; messageID: string }
+  | { id: string; type: "compaction-queued"; inputID: string }
+  | { id: string; type: "part"; ref: PartRef }
   | {
+      id: string
       type: "group"
       kind: "exploration"
       refs: PartRef[]
       pending: PartRef[]
       completed: boolean
     }
-  | { type: "assistant-footer"; messageID: string }
+  | { id: string; type: "assistant-footer"; messageID: string }
 
 export function createSessionRows(sessionID: Accessor<string>) {
   const data = useData()
@@ -27,7 +28,7 @@ export function createSessionRows(sessionID: Accessor<string>) {
   const revertBoundary = () => data.session.get(sessionID())?.revert?.messageID
 
   function reduce() {
-    const messages = data.session.message.list(sessionID())
+    const messages = data.session.timeline.list(sessionID())
     const inputs = new Set(data.session.input.list(sessionID()))
     const boundary = revertBoundary()
     const rows = reduceSessionRows(boundary ? messages.filter((message) => message.id < boundary) : messages, inputs)
@@ -36,9 +37,9 @@ export function createSessionRows(sessionID: Accessor<string>) {
     rows.splice(
       position === -1 ? rows.length : position,
       0,
-      ...data.session.compaction
-        .list(sessionID())
-        .map((inputID): SessionRow => ({ type: "compaction-queued", inputID })),
+      ...data.session.timeline
+        .compactions(sessionID())
+        .map((inputID): SessionRow => ({ id: inputID, type: "compaction-queued", inputID })),
     )
     return rows
   }
@@ -49,6 +50,10 @@ export function createSessionRows(sessionID: Accessor<string>) {
         request.source?.type === "tool" ? [request.source.callID] : [],
       ),
     )
+  }
+
+  function replaceRows() {
+    setRows(reconcile(reduce(), { key: "id" }))
   }
 
   createEffect(() => {
@@ -62,12 +67,10 @@ export function createSessionRows(sessionID: Accessor<string>) {
 
   createEffect(
     on(sessionID, (id) => {
-      setRows(reconcile(reduce()))
-      void data.session.compaction.refresh(id).catch(() => undefined)
+      replaceRows()
       void data.session.message.refresh(id).then(
         () => {
-          if (sessionID() !== id) return
-          setRows(reconcile(reduce()))
+          if (sessionID() === id) replaceRows()
         },
         () => undefined,
       )
@@ -77,39 +80,35 @@ export function createSessionRows(sessionID: Accessor<string>) {
   // Re-reduce when the revert boundary changes (stage/clear/commit).
   createEffect(
     on(revertBoundary, () => {
-      setRows(reconcile(reduce()))
+      replaceRows()
     }),
   )
 
   createEffect(
     on(
-      () => data.session.compaction.list(sessionID()).map((inputID) => inputID),
-      () => setRows(reconcile(reduce())),
-    ),
-  )
-
-  createEffect(
-    on(
       () =>
-        data.session.message.list(sessionID()).flatMap((message) =>
-          message.type === "user" || message.type === "synthetic"
-            ? [
-                {
-                  id: message.id,
-                  created: message.time.created,
-                  input: data.session.input.has(sessionID(), message.id),
-                },
-              ]
-            : message.type === "compaction"
+        [
+          ...data.session.timeline.list(sessionID()).flatMap((message) =>
+            message.type === "user" || message.type === "synthetic"
               ? [
                   {
                     id: message.id,
                     created: message.time.created,
+                    input: data.session.input.has(sessionID(), message.id),
                   },
                 ]
-              : [],
-        ),
-      () => setRows(reconcile(reduce())),
+              : message.type === "compaction"
+                ? [
+                    {
+                      id: message.id,
+                      created: message.time.created,
+                    },
+                  ]
+                : [],
+          ),
+          ...data.session.timeline.compactions(sessionID()).map((id) => ({ id, pending: true })),
+        ],
+      replaceRows,
     ),
   )
 
@@ -118,11 +117,11 @@ export function createSessionRows(sessionID: Accessor<string>) {
       produce((draft) => {
         if (draft.some((row) => row.type === "message" && row.messageID === messageID)) return
         const pending = isPending(messageID)
-        const message = data.session.message.get(sessionID(), messageID)
+        const message = data.session.timeline.get(sessionID(), messageID)
         const index =
           message?.type === "compaction" && pending ? queuedStart(draft) : pending ? draft.length : queuedStart(draft)
         if (!pending) completePrevious(draft, index)
-        draft.splice(index, 0, { type: "message", messageID })
+        draft.splice(index, 0, { id: messageID, type: "message", messageID })
       }),
     )
 
@@ -139,6 +138,7 @@ export function createSessionRows(sessionID: Accessor<string>) {
           }
           completePrevious(draft, index)
           draft.splice(index, 0, {
+            id: rowID(ref),
             type: "group",
             kind: "exploration",
             refs: [ref],
@@ -148,7 +148,7 @@ export function createSessionRows(sessionID: Accessor<string>) {
           return
         }
         completePrevious(draft, index)
-        draft.splice(index, 0, { type: "part", ref })
+        draft.splice(index, 0, { id: rowID(ref), type: "part", ref })
       }),
     )
 
@@ -158,7 +158,7 @@ export function createSessionRows(sessionID: Accessor<string>) {
         if (draft.some((row) => row.type === "assistant-footer" && row.messageID === messageID)) return
         const index = queuedStart(draft)
         completePrevious(draft, index)
-        draft.splice(index, 0, { type: "assistant-footer", messageID })
+        draft.splice(index, 0, { id: `assistant-footer:${messageID}`, type: "assistant-footer", messageID })
       }),
     )
 
@@ -171,7 +171,7 @@ export function createSessionRows(sessionID: Accessor<string>) {
     )
 
   const isPending = (messageID: string) => {
-    const message = data.session.message.get(sessionID(), messageID)
+    const message = data.session.timeline.get(sessionID(), messageID)
     if (message?.type === "user" || message?.type === "synthetic") return data.session.input.has(sessionID(), messageID)
     return message?.type === "compaction" && message.status === "running"
   }
@@ -261,7 +261,7 @@ export function reduceSessionRows(messages: SessionMessageInfo[], inputs = new S
     if (message.type !== "assistant") {
       if (message.type === "synthetic" && !message.description?.trim()) return rows
       if (!pending.has(message.id)) completePrevious(rows)
-      rows.push({ type: "message", messageID: message.id })
+      rows.push({ id: message.id, type: "message", messageID: message.id })
       return rows
     }
     const ordinals = { text: 0, reasoning: 0 }
@@ -272,7 +272,7 @@ export function reduceSessionRows(messages: SessionMessageInfo[], inputs = new S
     })
     if ((message.finish && !["tool-calls", "unknown"].includes(message.finish)) || message.error || message.retry) {
       completePrevious(rows)
-      rows.push({ type: "assistant-footer", messageID: message.id })
+      rows.push({ id: `assistant-footer:${message.id}`, type: "assistant-footer", messageID: message.id })
     }
     return rows
   }, [])
@@ -296,12 +296,16 @@ function append(rows: SessionRow[], ref: PartRef, part: SessionMessageAssistant[
         return
       }
       completePrevious(rows)
-      rows.push({ type: "group", kind: "exploration", refs: [ref], pending: [], completed: false })
+      rows.push({ id: rowID(ref), type: "group", kind: "exploration", refs: [ref], pending: [], completed: false })
       return
     }
   }
   completePrevious(rows)
-  rows.push({ type: "part", ref })
+  rows.push({ id: rowID(ref), type: "part", ref })
+}
+
+function rowID(ref: PartRef) {
+  return `part:${ref.messageID}:${ref.partID}`
 }
 
 function completePrevious(rows: SessionRow[], index = rows.length) {
